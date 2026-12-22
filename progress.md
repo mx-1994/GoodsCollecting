@@ -28,10 +28,11 @@
 | :--- | :--- |
 | 构建工具链 | Gradle `9.4.1` · AGP `9.2.1`（内置 Kotlin `2.2.10`）· KSP `2.3.4` · JDK 21 |
 | UI 与状态 | Jetpack Compose BOM `2026.12.00` · Material 3 · 单 Activity + UDF (`ViewModel` + `StateFlow`) + 手写轻量状态路由 |
-| 数据存储 | Room `2.8.5` (SQLite) · 2 张表（`wish_item`、`saving_record`）· 金额统一 `Long` 整数分 · 已攒总额 SQL `SUM` 实时聚合 |
-| 备份编解码 | Android 内置 `org.json`（零第三方序列化依赖），Schema v1 |
+| 数据存储 | Room `2.8.5` (SQLite · Schema v2 含 `MIGRATION_1_2`) · 2 张表（`wish_item`、`saving_record`）· 金额统一 `Long` 整数分 · 已攒总额 SQL `SUM` 实时聚合 |
+| 备份编解码 | Android 内置 `org.json` + `java.util.Base64`（零第三方序列化依赖），Schema v1（向后兼容且支持自定义圆形图标导出恢复） |
+| 图标与图片 | 系统 Photo Picker（免存储权限）+ `ImageDecoder` 下采样 + 自研圆形选区裁切存 `256×256` WebP + 内存 `LruCache`（零 Glide/Coil） |
 | 依赖克制 | 不引入 Hilt / Retrofit / OkHttp / Glide / Lottie / Navigation-Compose |
-| 构建优化 | Release 开启 R8 Full Mode + 资源压缩（目标体积 `≤ 5 MB`，实测 `2.78 MB`） |
+| 构建优化 | Release 开启 R8 Full Mode + 资源压缩（目标体积 `≤ 5 MB`，实测 `2.84 MB`） |
 | Android 17 适配 | 全程 Edge-to-Edge、不锁竖屏、自适应窗口列宽（`GridCells.Adaptive`）、零敏感权限 |
 
 ---
@@ -70,6 +71,15 @@
 ---
 
 ## 5. 变更日志（Changelog）
+
+### `v1.1.0` — 2026-12-22
+- **feat**：心愿卡创建/编辑界面（`WishEditorSheet`）新增**自定义圆形图片上传与裁切**（`CircularImageCropDialog` + `CardIconStorage` + `CropMath`）：
+  - 通过 Android 17 系统 Photo Picker 选图（零存储权限）；
+  - 按默认分类图标的圆形选区支持双指/滑块缩放与拖动平移，确认裁切后以 `256×256` WebP 存入应用私有目录并替换全界面（牌桌、详情、结算页、藏品卡册）的默认分类纹章；
+  - 支持随时点击「恢复默认」或重选下方分类纹章切回默认矢量图标，并自动清理未保存/已替换的孤立图片文件；
+  - Room 升级至 Schema v2（`MIGRATION_1_2` 平滑迁移无损保留既有数据），JSON 备份支持内嵌 Base64 自定义图标导出与还原（兼容旧备份）。
+- **refactor**：收回一级页面（悬赏牌桌与藏品卡册）卡片表面的删除按钮，删除入口统一保留在点击卡片进入详情页后的右上角（带二次确认弹窗），保持牌桌整洁防误触。
+- 验证基线：14 项 JVM 单元测试通过（含 `CropMathTest` 与带图标的 `BackupCodecTest`）；零编译警告；Release APK **2.84 MB**；Android 17 模拟器（`GoodsCollecting_API37`）完成 DB 迁移、Photo Picker 选图、圆形裁切替换、详情与牌桌渲染实测。
 
 ### `v1.0.1` — 2026-12-22
 - **feat**：悬赏牌桌心愿卡（`ActiveCollectibleCard`）与藏品卡册网格卡（`BinderCollectibleCard`）右上角均新增直接删除按钮，点击弹出二次确认框后级联删除并展示提示。

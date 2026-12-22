@@ -1,5 +1,9 @@
 package com.goodscollecting.app.ui.components
 
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,15 +26,20 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +55,9 @@ import com.goodscollecting.app.model.MoneyUtils
 import com.goodscollecting.app.model.SharedWishDraft
 import com.goodscollecting.app.model.WishCard
 import com.goodscollecting.app.ui.theme.CardGameColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -53,12 +65,21 @@ fun WishEditorSheet(
     editingCard: WishCard? = null,
     sharedDraft: SharedWishDraft? = null,
     onDismiss: () -> Unit,
-    onSave: (title: String, url: String?, targetCents: Long, emblem: CardEmblem, createdDate: String) -> Unit
+    onSave: (
+        title: String,
+        url: String?,
+        targetCents: Long,
+        emblem: CardEmblem,
+        iconImagePath: String?,
+        createdDate: String
+    ) -> Unit
 ) {
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
     )
+    val iconStorage = LocalCardIconStorage.current
+    val scope = rememberCoroutineScope()
 
     var title by remember(editingCard, sharedDraft) {
         mutableStateOf(editingCard?.title ?: sharedDraft?.title.orEmpty())
@@ -73,10 +94,49 @@ fun WishEditorSheet(
     var selectedEmblem by remember(editingCard) {
         mutableStateOf(editingCard?.emblem ?: CardEmblem.CROWN)
     }
+    var iconImagePath by remember(editingCard) {
+        mutableStateOf(editingCard?.iconImagePath)
+    }
     var createdDate by remember(editingCard) {
         mutableStateOf(editingCard?.createdDate ?: DateUtils.todayIso())
     }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    // Pending bitmap awaiting circular crop confirmation
+    var pendingCropBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    // Track newly-created temp icon files during this edit session so cancelled ones are cleaned up
+    val sessionCreatedIcons = remember(editingCard) { mutableStateListOf<String>() }
+    var committedIconPath by remember(editingCard) { mutableStateOf<String?>(null) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            pendingCropBitmap?.recycle()
+            pendingCropBitmap = null
+            val toDelete = sessionCreatedIcons.filter { it != committedIconPath }
+            if (toDelete.isNotEmpty() && iconStorage != null) {
+                toDelete.forEach { iconStorage.deleteIcon(it) }
+            }
+        }
+    }
+
+    // Zero-permission Android 17 Photo Picker launcher
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null || iconStorage == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val decoded = withContext(Dispatchers.IO) {
+                iconStorage.decodeForCropping(uri)
+            }
+            if (decoded != null) {
+                pendingCropBitmap?.recycle()
+                pendingCropBitmap = decoded
+                errorMessage = null
+            } else {
+                errorMessage = "图片读取失败，请尝试选择其他图片"
+            }
+        }
+    }
 
     val previewCents = MoneyUtils.parsePositiveYuanToCents(targetInput) ?: 0L
     val previewRarity = CardRarity.fromTargetCents(previewCents)
@@ -166,19 +226,97 @@ fun WishEditorSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            // Card Emblem Selector
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Card Icon section: Custom circular upload + Default classification emblems
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "卡牌纹章",
+                    text = "卡牌图标（上传圆形图片或选默认纹章）",
                     style = MaterialTheme.typography.labelMedium,
                     color = CardGameColors.SlateText
                 )
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = CardGameColors.CardInnerWell,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (iconImagePath != null) previewRarity.borderPrimary.copy(alpha = 0.8f)
+                        else CardGameColors.FrameHairline
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        CardAvatarMedallion(
+                            emblem = selectedEmblem,
+                            iconImagePath = iconImagePath,
+                            rarity = previewRarity,
+                            size = 56.dp,
+                            iconSize = 28.dp
+                        )
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = if (iconImagePath != null) "已替换自定义圆形图" else "默认分类：${selectedEmblem.labelZh}",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = CardGameColors.IvoryText
+                            )
+                            Text(
+                                text = if (iconImagePath != null) "可重新裁切，或点下方纹章恢复默认" else "支持从相册裁切圆形图标替换纹章",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CardGameColors.MutedText
+                            )
+                        }
+
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    photoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, previewRarity.borderPrimary.copy(alpha = 0.8f)),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = if (iconImagePath != null) "更换图片" else "上传图片",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = previewRarity.borderHighlight
+                                )
+                            }
+                            if (iconImagePath != null) {
+                                TextButton(
+                                    onClick = { iconImagePath = null },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                                ) {
+                                    Text(
+                                        text = "恢复默认",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = CardGameColors.SlateText
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 LazyRow(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     contentPadding = PaddingValues(horizontal = 2.dp)
                 ) {
                     items(CardEmblem.entries) { emblem ->
-                        val isSelected = emblem == selectedEmblem
+                        val isSelected = iconImagePath == null && emblem == selectedEmblem
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = if (isSelected) previewRarity.badgeBg else CardGameColors.CardInnerWell,
@@ -186,7 +324,10 @@ fun WishEditorSheet(
                                 width = if (isSelected) 1.5.dp else 1.dp,
                                 color = if (isSelected) previewRarity.borderPrimary else CardGameColors.FrameHairline
                             ),
-                            modifier = Modifier.clickable { selectedEmblem = emblem }
+                            modifier = Modifier.clickable {
+                                selectedEmblem = emblem
+                                iconImagePath = null
+                            }
                         ) {
                             Column(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -232,13 +373,17 @@ fun WishEditorSheet(
                     when {
                         trimmedTitle.isEmpty() -> errorMessage = "请输入商品名称"
                         cents == null -> errorMessage = "请输入大于 0 的目标金额（最多两位小数）"
-                        else -> onSave(
-                            trimmedTitle,
-                            url.trim().ifBlank { null },
-                            cents,
-                            selectedEmblem,
-                            createdDate
-                        )
+                        else -> {
+                            committedIconPath = iconImagePath
+                            onSave(
+                                trimmedTitle,
+                                url.trim().ifBlank { null },
+                                cents,
+                                selectedEmblem,
+                                iconImagePath,
+                                createdDate
+                            )
+                        }
                     }
                 },
                 shape = RoundedCornerShape(14.dp),
@@ -256,5 +401,42 @@ fun WishEditorSheet(
                 )
             }
         }
+    }
+
+    pendingCropBitmap?.let { srcBitmap ->
+        CircularImageCropDialog(
+            sourceBitmap = srcBitmap,
+            rarity = previewRarity,
+            onDismiss = {
+                srcBitmap.recycle()
+                pendingCropBitmap = null
+            },
+            onConfirm = { cropRect ->
+                if (iconStorage != null) {
+                    scope.launch {
+                        val savedResult = runCatching {
+                            withContext(Dispatchers.IO) {
+                                iconStorage.saveCroppedIcon(srcBitmap, cropRect)
+                            }
+                        }
+                        srcBitmap.recycle()
+                        pendingCropBitmap = null
+                        savedResult.fold(
+                            onSuccess = { newFileName ->
+                                sessionCreatedIcons.add(newFileName)
+                                iconImagePath = newFileName
+                                errorMessage = null
+                            },
+                            onFailure = {
+                                errorMessage = "裁切保存失败，请重试"
+                            }
+                        )
+                    }
+                } else {
+                    srcBitmap.recycle()
+                    pendingCropBitmap = null
+                }
+            }
+        )
     }
 }

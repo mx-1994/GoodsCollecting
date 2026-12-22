@@ -20,6 +20,8 @@ data class WishEntity(
     val targetCents: Long,
     @ColumnInfo(name = "emblem_id")
     val emblemId: String = CardEmblem.CROWN.id,
+    @ColumnInfo(name = "icon_image_path")
+    val iconImagePath: String? = null,
     val status: Int = STATUS_ACTIVE,
     @ColumnInfo(name = "created_date")
     val createdDate: String,
@@ -71,6 +73,8 @@ data class WishWithStatsRow(
     val targetCents: Long,
     @ColumnInfo(name = "emblem_id")
     val emblemId: String,
+    @ColumnInfo(name = "icon_image_path")
+    val iconImagePath: String?,
     val status: Int,
     @ColumnInfo(name = "created_date")
     val createdDate: String,

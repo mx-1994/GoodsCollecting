@@ -20,7 +20,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -33,10 +32,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,11 +48,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.goodscollecting.app.GoodsCollectingApp
 import com.goodscollecting.app.model.BackupImportMode
 import com.goodscollecting.app.model.DateUtils
 import com.goodscollecting.app.model.WishCard
 import com.goodscollecting.app.ui.components.BackupDialog
 import com.goodscollecting.app.ui.components.CardGameSnackbarHost
+import com.goodscollecting.app.ui.components.LocalCardIconStorage
 import com.goodscollecting.app.ui.components.QuickSaveSheet
 import com.goodscollecting.app.ui.components.WishEditorSheet
 import com.goodscollecting.app.ui.screens.CollectionBinderScreen
@@ -74,6 +75,18 @@ private enum class MainDeckTab {
 @Composable
 fun GoodsCollectingNavApp(viewModel: GoodsViewModel) {
     val context = LocalContext.current
+    val iconStorage = remember(context) {
+        (context.applicationContext as? GoodsCollectingApp)?.iconStorage
+    }
+    CompositionLocalProvider(LocalCardIconStorage provides iconStorage) {
+        GoodsCollectingNavAppContent(viewModel = viewModel)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -91,7 +104,6 @@ fun GoodsCollectingNavApp(viewModel: GoodsViewModel) {
     var quickSaveTarget by remember { mutableStateOf<WishCard?>(null) }
     var showCreateWishSheet by remember { mutableStateOf(false) }
     var editingWish by remember { mutableStateOf<WishCard?>(null) }
-    var deletingWish by remember { mutableStateOf<WishCard?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var pendingImportMode by remember { mutableStateOf(BackupImportMode.MERGE) }
 
@@ -304,7 +316,6 @@ fun GoodsCollectingNavApp(viewModel: GoodsViewModel) {
                         onCardClick = { viewModel.openDetail(it) },
                         onQuickSaveClick = { quickSaveTarget = it },
                         onSettleClick = { viewModel.settleWish(it.id) },
-                        onDeleteWishClick = { deletingWish = it },
                         onCreateWishClick = { showCreateWishSheet = true },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -314,7 +325,6 @@ fun GoodsCollectingNavApp(viewModel: GoodsViewModel) {
                         completedWishes = completedWishes,
                         topSources = topSources,
                         onCardClick = { viewModel.openDetail(it) },
-                        onDeleteWishClick = { deletingWish = it },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -347,12 +357,13 @@ fun GoodsCollectingNavApp(viewModel: GoodsViewModel) {
                 showCreateWishSheet = false
                 viewModel.consumeShareDraft()
             },
-            onSave = { title, url, targetCents, emblem, createdDate ->
+            onSave = { title, url, targetCents, emblem, iconImagePath, createdDate ->
                 viewModel.createWish(
                     title = title,
                     url = url,
                     targetCents = targetCents,
                     emblem = emblem,
+                    iconImagePath = iconImagePath,
                     createdDate = createdDate
                 )
                 showCreateWishSheet = false
@@ -365,52 +376,16 @@ fun GoodsCollectingNavApp(viewModel: GoodsViewModel) {
         WishEditorSheet(
             editingCard = cardToEdit,
             onDismiss = { editingWish = null },
-            onSave = { title, url, targetCents, emblem, _ ->
+            onSave = { title, url, targetCents, emblem, iconImagePath, _ ->
                 viewModel.updateWish(
                     wishId = cardToEdit.id,
                     title = title,
                     url = url,
                     targetCents = targetCents,
-                    emblem = emblem
+                    emblem = emblem,
+                    iconImagePath = iconImagePath
                 )
                 editingWish = null
-            }
-        )
-    }
-
-    deletingWish?.let { cardToDelete ->
-        AlertDialog(
-            onDismissRequest = { deletingWish = null },
-            containerColor = CardGameColors.CardSurface,
-            titleContentColor = CardGameColors.IvoryText,
-            textContentColor = CardGameColors.SlateText,
-            shape = RoundedCornerShape(20.dp),
-            title = {
-                Text(
-                    text = if (cardToDelete.isCompleted) "删除这张藏品卡？" else "删除这张心愿卡？",
-                    style = MaterialTheme.typography.titleLarge
-                )
-            },
-            text = {
-                Text(
-                    text = "「${cardToDelete.title}」及其名下 ${cardToDelete.recordCount} 条蓄能记录将一并移除且不可恢复。",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        viewModel.deleteWish(cardToDelete.id)
-                        deletingWish = null
-                    }
-                ) {
-                    Text("确认删除", color = CardGameColors.CrimsonDanger)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { deletingWish = null }) {
-                    Text("取消", color = CardGameColors.SlateText)
-                }
             }
         )
     }

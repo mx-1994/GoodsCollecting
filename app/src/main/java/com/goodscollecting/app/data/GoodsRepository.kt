@@ -9,10 +9,15 @@ import com.goodscollecting.app.model.SavingEntry
 import com.goodscollecting.app.model.SettlementReward
 import com.goodscollecting.app.model.SourceStat
 import com.goodscollecting.app.model.WishCard
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
-class GoodsRepository(private val dao: GoodsDao) {
+class GoodsRepository(
+    private val dao: GoodsDao,
+    private val iconStorage: CardIconStorage
+) {
 
     val activeWishes: Flow<List<WishCard>> = dao.observeActiveWishes()
         .map { rows -> rows.map { it.toDomain() } }
@@ -56,6 +61,7 @@ class GoodsRepository(private val dao: GoodsDao) {
         url: String?,
         targetCents: Long,
         emblem: CardEmblem,
+        iconImagePath: String?,
         createdDate: String = DateUtils.todayIso()
     ): Long {
         return dao.insertWish(
@@ -64,6 +70,7 @@ class GoodsRepository(private val dao: GoodsDao) {
                 url = url?.trim()?.ifBlank { null },
                 targetCents = targetCents,
                 emblemId = emblem.id,
+                iconImagePath = iconImagePath,
                 status = WishEntity.STATUS_ACTIVE,
                 createdDate = createdDate
             )
@@ -75,21 +82,31 @@ class GoodsRepository(private val dao: GoodsDao) {
         title: String,
         url: String?,
         targetCents: Long,
-        emblem: CardEmblem
+        emblem: CardEmblem,
+        iconImagePath: String?
     ) {
         val current = dao.getWishEntityOnce(wishId) ?: return
+        val oldPath = current.iconImagePath
         dao.updateWish(
             current.copy(
                 title = title.trim(),
                 url = url?.trim()?.ifBlank { null },
                 targetCents = targetCents,
-                emblemId = emblem.id
+                emblemId = emblem.id,
+                iconImagePath = iconImagePath
             )
         )
+        if (!oldPath.isNullOrBlank() && oldPath != iconImagePath) {
+            withContext(Dispatchers.IO) { iconStorage.deleteIcon(oldPath) }
+        }
     }
 
     suspend fun deleteWish(wishId: Long) {
+        val oldPath = dao.getWishEntityOnce(wishId)?.iconImagePath
         dao.deleteWishById(wishId)
+        if (!oldPath.isNullOrBlank()) {
+            withContext(Dispatchers.IO) { iconStorage.deleteIcon(oldPath) }
+        }
     }
 
     suspend fun addSaving(
@@ -137,6 +154,7 @@ class GoodsRepository(private val dao: GoodsDao) {
             title = entity.title,
             url = entity.url,
             emblem = card.emblem,
+            iconImagePath = entity.iconImagePath,
             rarity = card.rarity,
             targetCents = entity.targetCents,
             savedCents = row.savedCents,
@@ -166,15 +184,32 @@ class GoodsRepository(private val dao: GoodsDao) {
     suspend fun exportBackupJson(): Pair<String, BackupResult> {
         val wishes = dao.getAllWishesOnce()
         val records = dao.getAllRecordsOnce()
-        val json = BackupCodec.encode(wishes = wishes, records = records)
+        val json = withContext(Dispatchers.IO) {
+            BackupCodec.encode(
+                wishes = wishes,
+                records = records,
+                readIconBytes = { path -> iconStorage.readIconBytes(path) }
+            )
+        }
         return json to BackupResult(wishCount = wishes.size, recordCount = records.size)
     }
 
     suspend fun importBackupJson(jsonText: String, mode: BackupImportMode): Result<BackupResult> {
         val parsed = BackupCodec.decode(jsonText).getOrElse { return Result.failure(it) }
+        val materialized = withContext(Dispatchers.IO) {
+            parsed.entries.map { entry ->
+                val restoredPath = BackupCodec.decodeBase64Bytes(entry.iconImageBase64)
+                    ?.let { bytes -> iconStorage.saveImportedIconBytes(bytes) }
+                entry.wish.copy(iconImagePath = restoredPath) to entry.records
+            }
+        }
         when (mode) {
-            BackupImportMode.REPLACE -> dao.replaceAllData(parsed.entries)
-            BackupImportMode.MERGE -> dao.mergeData(parsed.entries)
+            BackupImportMode.REPLACE -> {
+                dao.replaceAllData(materialized)
+                val keepIcons = materialized.mapNotNull { it.first.iconImagePath }.toSet()
+                withContext(Dispatchers.IO) { iconStorage.pruneUnusedIcons(keepIcons) }
+            }
+            BackupImportMode.MERGE -> dao.mergeData(materialized)
         }
         return Result.success(
             BackupResult(
@@ -192,6 +227,7 @@ class GoodsRepository(private val dao: GoodsDao) {
         savedCents = savedCents,
         recordCount = recordCount,
         emblem = CardEmblem.fromId(emblemId),
+        iconImagePath = iconImagePath,
         isCompleted = status == WishEntity.STATUS_COMPLETED,
         createdDate = createdDate,
         completedDate = completedDate,

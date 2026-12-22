@@ -91,6 +91,7 @@ class GoodsViewModel(
         url: String?,
         targetCents: Long,
         emblem: CardEmblem,
+        iconImagePath: String?,
         createdDate: String
     ) {
         viewModelScope.launch {
@@ -99,6 +100,7 @@ class GoodsViewModel(
                 url = url,
                 targetCents = targetCents,
                 emblem = emblem,
+                iconImagePath = iconImagePath,
                 createdDate = createdDate
             )
             _messages.tryEmit("心愿卡「$title」已铸造入牌桌")
@@ -110,7 +112,8 @@ class GoodsViewModel(
         title: String,
         url: String?,
         targetCents: Long,
-        emblem: CardEmblem
+        emblem: CardEmblem,
+        iconImagePath: String?
     ) {
         viewModelScope.launch {
             repository.updateWish(
@@ -118,7 +121,8 @@ class GoodsViewModel(
                 title = title,
                 url = url,
                 targetCents = targetCents,
-                emblem = emblem
+                emblem = emblem,
+                iconImagePath = iconImagePath
             )
             _messages.tryEmit("已更新心愿卡「$title」")
         }

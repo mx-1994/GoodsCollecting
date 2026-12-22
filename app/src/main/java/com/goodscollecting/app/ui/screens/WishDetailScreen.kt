@@ -52,15 +52,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.goodscollecting.app.model.CardEmblemIcon
 import com.goodscollecting.app.model.DateUtils
 import com.goodscollecting.app.model.MoneyUtils
 import com.goodscollecting.app.model.SavingEntry
 import com.goodscollecting.app.model.WishCard
+import com.goodscollecting.app.ui.components.CardAvatarMedallion
 import com.goodscollecting.app.ui.components.CardChargeGauge
 import com.goodscollecting.app.ui.components.CardGameSnackbarHost
 import com.goodscollecting.app.ui.components.CostMedallion
-import com.goodscollecting.app.ui.components.EmblemMedallion
 import com.goodscollecting.app.ui.components.RarityBadge
 import com.goodscollecting.app.ui.theme.CardGameColors
 
@@ -313,9 +312,13 @@ private fun HeroDetailCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                EmblemMedallion(rarity = rarity, modifier = Modifier.size(62.dp)) {
-                    CardEmblemIcon(emblem = card.emblem, tint = rarity.borderHighlight, size = 34.dp)
-                }
+                CardAvatarMedallion(
+                    emblem = card.emblem,
+                    iconImagePath = card.iconImagePath,
+                    rarity = rarity,
+                    size = 62.dp,
+                    iconSize = 34.dp
+                )
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = card.title,

@@ -5,13 +5,20 @@ import com.goodscollecting.app.model.CardRarity
 import com.goodscollecting.app.model.DateUtils
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Base64
+
+data class ParsedWishBackup(
+    val wish: WishEntity,
+    val records: List<SavingRecordEntity>,
+    val iconImageBase64: String? = null
+)
 
 data class ParsedBackup(
     val exportedDate: String,
-    val entries: List<Pair<WishEntity, List<SavingRecordEntity>>>
+    val entries: List<ParsedWishBackup>
 ) {
     val wishCount: Int get() = entries.size
-    val recordCount: Int get() = entries.sumOf { it.second.size }
+    val recordCount: Int get() = entries.sumOf { it.records.size }
 }
 
 /**
@@ -24,17 +31,25 @@ object BackupCodec {
     fun encode(
         wishes: List<WishEntity>,
         records: List<SavingRecordEntity>,
-        exportedDate: String = DateUtils.todayIso()
+        exportedDate: String = DateUtils.todayIso(),
+        readIconBytes: (String?) -> ByteArray? = { null }
     ): String {
         val recordsByWish = records.groupBy { it.wishId }
         val wishesArray = JSONArray()
 
         for (wish in wishes) {
+            val iconBase64 = readIconBytes(wish.iconImagePath)
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { Base64.getEncoder().encodeToString(it) }
+
             val wishObj = JSONObject().apply {
                 put("title", wish.title)
                 put("url", wish.url ?: JSONObject.NULL)
                 put("targetCents", wish.targetCents)
                 put("emblemId", wish.emblemId)
+                if (iconBase64 != null) {
+                    put("iconImageBase64", iconBase64)
+                }
                 put("status", wish.status)
                 put("createdDate", wish.createdDate)
                 put("completedDate", wish.completedDate ?: JSONObject.NULL)
@@ -81,7 +96,7 @@ object BackupCodec {
         val wishesArray = root.optJSONArray("wishes")
             ?: throw IllegalArgumentException("备份缺少 wishes 数据列表")
 
-        val result = ArrayList<Pair<WishEntity, List<SavingRecordEntity>>>(wishesArray.length())
+        val result = ArrayList<ParsedWishBackup>(wishesArray.length())
 
         for (i in 0 until wishesArray.length()) {
             val w = wishesArray.optJSONObject(i)
@@ -112,6 +127,7 @@ object BackupCodec {
 
             val url = if (w.isNull("url")) null else w.optString("url", "").trim().ifBlank { null }
             val emblemId = CardEmblem.fromId(w.optString("emblemId", CardEmblem.CROWN.id)).id
+            val iconImageBase64 = if (w.isNull("iconImageBase64")) null else w.optString("iconImageBase64", "").ifBlank { null }
             val completedTarget = if (w.isNull("completedTargetCents")) null else w.optLong("completedTargetCents")
             val completedSaved = if (w.isNull("completedSavedCents")) null else w.optLong("completedSavedCents")
 
@@ -146,6 +162,7 @@ object BackupCodec {
                 url = url,
                 targetCents = targetCents,
                 emblemId = emblemId,
+                iconImagePath = null,
                 status = status,
                 createdDate = createdDate,
                 completedDate = if (status == WishEntity.STATUS_COMPLETED) completedDate ?: DateUtils.todayIso() else null,
@@ -154,15 +171,20 @@ object BackupCodec {
                     completedSaved ?: recList.sumOf { it.amountCents }
                 } else null
             )
-            result.add(wishEntity to recList)
+            result.add(ParsedWishBackup(wish = wishEntity, records = recList, iconImageBase64 = iconImageBase64))
         }
 
         // Verify rarity computation works cleanly for all targets
-        result.forEach { (w, _) -> CardRarity.fromTargetCents(w.targetCents) }
+        result.forEach { entry -> CardRarity.fromTargetCents(entry.wish.targetCents) }
 
         ParsedBackup(
             exportedDate = exportedDate,
             entries = result
         )
+    }
+
+    fun decodeBase64Bytes(base64: String?): ByteArray? {
+        if (base64.isNullOrBlank()) return null
+        return runCatching { Base64.getDecoder().decode(base64) }.getOrNull()
     }
 }

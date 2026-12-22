@@ -51,10 +51,9 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.goodscollecting.app.model.CardEmblemIcon
 import com.goodscollecting.app.model.MoneyUtils
 import com.goodscollecting.app.model.SettlementReward
-import com.goodscollecting.app.ui.components.EmblemMedallion
+import com.goodscollecting.app.ui.components.CardAvatarMedallion
 import com.goodscollecting.app.ui.components.RarityBadge
 import com.goodscollecting.app.ui.theme.CardGameColors
 import kotlin.math.PI
@@ -420,9 +419,13 @@ private fun UnlockedCardFront(
                 }
             }
 
-            EmblemMedallion(rarity = rarity, modifier = Modifier.size(84.dp)) {
-                CardEmblemIcon(emblem = reward.emblem, tint = rarity.borderHighlight, size = 46.dp)
-            }
+            CardAvatarMedallion(
+                emblem = reward.emblem,
+                iconImagePath = reward.iconImagePath,
+                rarity = rarity,
+                size = 84.dp,
+                iconSize = 46.dp
+            )
 
             Text(
                 text = reward.title,

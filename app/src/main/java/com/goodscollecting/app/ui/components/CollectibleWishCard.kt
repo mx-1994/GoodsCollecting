@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,7 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +36,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,17 +47,25 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.goodscollecting.app.data.CardIconStorage
+import com.goodscollecting.app.model.CardEmblem
 import com.goodscollecting.app.model.CardEmblemIcon
 import com.goodscollecting.app.model.CardRarity
 import com.goodscollecting.app.model.MoneyUtils
 import com.goodscollecting.app.model.WishCard
 import com.goodscollecting.app.ui.theme.CardGameColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+val LocalCardIconStorage = staticCompositionLocalOf<CardIconStorage?> { null }
 
 /**
  * Tactile collectible card for active wishes on the tabletop deck.
@@ -66,7 +76,6 @@ fun ActiveCollectibleCard(
     onCardClick: () -> Unit,
     onQuickSaveClick: () -> Unit,
     onSettleClick: () -> Unit,
-    onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val rarity = card.rarity
@@ -137,7 +146,7 @@ fun ActiveCollectibleCard(
             .padding(16.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // Top bar: Rarity plate + Target Cost Medallion + Quick Delete
+            // Top bar: Rarity plate + Target Cost Medallion
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -153,10 +162,6 @@ fun ActiveCollectibleCard(
                     cents = card.effectiveTargetCents,
                     borderColor = rarity.borderPrimary
                 )
-                CardDeleteIconButton(
-                    contentDescription = "删除心愿卡「${card.title}」",
-                    onClick = onDeleteClick
-                )
             }
 
             // Center artwork medallion + title & metadata
@@ -165,16 +170,13 @@ fun ActiveCollectibleCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                EmblemMedallion(
+                CardAvatarMedallion(
+                    emblem = card.emblem,
+                    iconImagePath = card.iconImagePath,
                     rarity = rarity,
-                    modifier = Modifier.size(56.dp)
-                ) {
-                    CardEmblemIcon(
-                        emblem = card.emblem,
-                        tint = rarity.borderHighlight,
-                        size = 30.dp
-                    )
-                }
+                    size = 56.dp,
+                    iconSize = 30.dp
+                )
 
                 Column(
                     modifier = Modifier.weight(1f),
@@ -330,7 +332,6 @@ fun ActiveCollectibleCard(
 fun BinderCollectibleCard(
     card: WishCard,
     onClick: () -> Unit,
-    onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val rarity = card.rarity
@@ -371,7 +372,7 @@ fun BinderCollectibleCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -396,24 +397,15 @@ fun BinderCollectibleCard(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
-                CardDeleteIconButton(
-                    contentDescription = "删除藏品卡「${card.title}」",
-                    onClick = onDeleteClick,
-                    buttonSize = 26.dp,
-                    iconSize = 14.dp
-                )
             }
 
-            EmblemMedallion(
+            CardAvatarMedallion(
+                emblem = card.emblem,
+                iconImagePath = card.iconImagePath,
                 rarity = rarity,
-                modifier = Modifier.size(54.dp)
-            ) {
-                CardEmblemIcon(
-                    emblem = card.emblem,
-                    tint = rarity.borderHighlight,
-                    size = 28.dp
-                )
-            }
+                size = 54.dp,
+                iconSize = 28.dp
+            )
 
             Text(
                 text = card.title,
@@ -530,26 +522,51 @@ fun CostMedallion(
     }
 }
 
+/**
+ * Circular card avatar medallion: displays custom cropped circular image if set,
+ * otherwise falls back seamlessly to the default classification vector emblem.
+ */
 @Composable
-private fun CardDeleteIconButton(
-    contentDescription: String,
-    onClick: () -> Unit,
-    buttonSize: Dp = 30.dp,
-    iconSize: Dp = 16.dp
+fun CardAvatarMedallion(
+    emblem: CardEmblem,
+    iconImagePath: String?,
+    rarity: CardRarity,
+    size: Dp,
+    iconSize: Dp,
+    modifier: Modifier = Modifier
 ) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = CardGameColors.CardInnerWell.copy(alpha = 0.9f),
-        border = BorderStroke(1.dp, CardGameColors.CrimsonDanger.copy(alpha = 0.45f)),
-        modifier = Modifier.size(buttonSize)
+    val storage = LocalCardIconStorage.current
+    val customBitmap by produceState<ImageBitmap?>(
+        initialValue = storage?.loadImageBitmap(iconImagePath),
+        key1 = iconImagePath,
+        key2 = storage
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = Icons.Default.Delete,
-                contentDescription = contentDescription,
-                tint = CardGameColors.CrimsonDanger.copy(alpha = 0.88f),
-                modifier = Modifier.size(iconSize)
+        value = if (storage == null || iconImagePath.isNullOrBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                storage.loadImageBitmap(iconImagePath)
+            }
+        }
+    }
+
+    EmblemMedallion(rarity = rarity, modifier = modifier.size(size)) {
+        val bmp = customBitmap
+        if (bmp != null) {
+            Image(
+                bitmap = bmp,
+                contentDescription = "自定义心愿卡图标",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(1.5.dp)
+                    .clip(CircleShape)
+            )
+        } else {
+            CardEmblemIcon(
+                emblem = emblem,
+                tint = rarity.borderHighlight,
+                size = iconSize
             )
         }
     }
