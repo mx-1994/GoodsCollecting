@@ -44,7 +44,7 @@ data class WishCard(
 
 data class SavingEntry(
     val id: Long,
-    val wishId: Long,
+    val wishId: Long?,
     val source: String,
     val amountCents: Long,
     val recordDate: String
@@ -60,7 +60,9 @@ data class GlobalSummary(
     val totalSavedCents: Long = 0L,
     val totalRecordCount: Int = 0,
     val activeWishCount: Int = 0,
-    val completedWishCount: Int = 0
+    val completedWishCount: Int = 0,
+    val poolSavedCents: Long = 0L,
+    val poolRecordCount: Int = 0
 )
 
 data class SettlementReward(

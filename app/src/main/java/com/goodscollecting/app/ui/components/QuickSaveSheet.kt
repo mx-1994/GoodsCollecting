@@ -48,7 +48,8 @@ import com.goodscollecting.app.ui.theme.CardGameColors
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuickSaveSheet(
-    targetCard: WishCard,
+    targetCard: WishCard? = null,
+    poolBalanceCents: Long = 0L,
     onDismiss: () -> Unit,
     onSubmit: (amountCents: Long, source: String, recordDate: String) -> Unit
 ) {
@@ -81,11 +82,15 @@ fun QuickSaveSheet(
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Header banner showing target card context
+            // Header banner showing target card or Prize Pool context
             Surface(
                 shape = RoundedCornerShape(14.dp),
                 color = CardGameColors.CardInnerWell,
-                border = BorderStroke(1.dp, targetCard.rarity.borderPrimary.copy(alpha = 0.55f)),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = targetCard?.rarity?.borderPrimary?.copy(alpha = 0.55f)
+                        ?: CardGameColors.SovereignGold.copy(alpha = 0.65f)
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -97,21 +102,21 @@ fun QuickSaveSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "为心愿卡蓄能",
+                            text = if (targetCard != null) "为心愿卡蓄能" else "存入自律奖池（独立记录）",
                             style = MaterialTheme.typography.labelSmall,
-                            color = targetCard.rarity.borderHighlight
+                            color = targetCard?.rarity?.borderHighlight ?: CardGameColors.SovereignGold
                         )
                         Text(
-                            text = targetCard.title,
+                            text = targetCard?.title ?: "暂存克制金额，随时转入心愿卡",
                             style = MaterialTheme.typography.titleMedium,
                             color = CardGameColors.IvoryText
                         )
                     }
                     Text(
-                        text = if (targetCard.remainingCents > 0L) {
-                            "还差 ${MoneyUtils.formatCents(targetCard.remainingCents)}"
-                        } else {
-                            "已达目标"
+                        text = when {
+                            targetCard == null -> "池内 ${MoneyUtils.formatCents(poolBalanceCents)}"
+                            targetCard.remainingCents > 0L -> "还差 ${MoneyUtils.formatCents(targetCard.remainingCents)}"
+                            else -> "已达目标"
                         },
                         style = MaterialTheme.typography.labelLarge,
                         color = CardGameColors.SovereignGold
@@ -202,9 +207,13 @@ fun QuickSaveSheet(
             ) {
                 Text(
                     text = if (parsedCents != null) {
-                        "确认蓄能 +${MoneyUtils.formatCents(parsedCents)}"
+                        if (targetCard != null) {
+                            "确认蓄能 +${MoneyUtils.formatCents(parsedCents)}"
+                        } else {
+                            "确认存入奖池 +${MoneyUtils.formatCents(parsedCents)}"
+                        }
                     } else {
-                        "确认蓄能入账"
+                        if (targetCard != null) "确认蓄能入账" else "确认存入奖池"
                     },
                     style = MaterialTheme.typography.titleMedium
                 )

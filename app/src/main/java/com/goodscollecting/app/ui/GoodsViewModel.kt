@@ -14,6 +14,7 @@ import com.goodscollecting.app.model.SettlementReward
 import com.goodscollecting.app.model.SharedWishDraft
 import com.goodscollecting.app.model.ShareParser
 import com.goodscollecting.app.model.SourceStat
+import com.goodscollecting.app.model.TransferResult
 import com.goodscollecting.app.model.WishCard
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -37,6 +38,9 @@ class GoodsViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val completedWishes: StateFlow<List<WishCard>> = repository.completedWishes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val poolRecords: StateFlow<List<SavingEntry>> = repository.poolRecords
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val globalSummary: StateFlow<GlobalSummary> = repository.globalSummary
@@ -156,6 +160,21 @@ class GoodsViewModel(
         }
     }
 
+    fun addPoolSaving(
+        amountCents: Long,
+        source: String,
+        recordDate: String
+    ) {
+        viewModelScope.launch {
+            repository.addPoolSaving(
+                source = source,
+                amountCents = amountCents,
+                recordDate = recordDate
+            )
+            _messages.tryEmit("已存入奖池：+${MoneyUtils.formatCents(amountCents)}（$source）")
+        }
+    }
+
     fun deleteSaving(recordId: Long) {
         viewModelScope.launch {
             repository.deleteSaving(recordId)
@@ -178,15 +197,7 @@ class GoodsViewModel(
             ).fold(
                 onSuccess = { res ->
                     _selectedWishId.value = res.toWishId
-                    val amountText = MoneyUtils.formatCents(res.movedAmountCents)
-                    val suffix = when {
-                        res.targetReadyToSettle -> "，能量已满可破封结算！"
-                        res.sourceDeleted -> "，原心愿卡已移除"
-                        else -> ""
-                    }
-                    _messages.tryEmit(
-                        "已转移 ${res.movedRecordCount} 笔记录（$amountText）至「${res.toTitle}」$suffix"
-                    )
+                    _messages.tryEmit(formatTransferSuccessMessage(res, isFromPool = false))
                 },
                 onFailure = { err ->
                     _messages.tryEmit("转移失败：${err.message ?: "未知错误"}")
@@ -220,14 +231,64 @@ class GoodsViewModel(
             ).fold(
                 onSuccess = { res ->
                     _selectedWishId.value = res.toWishId
-                    val amountText = MoneyUtils.formatCents(res.movedAmountCents)
-                    val suffix = if (res.targetReadyToSettle) "，已满额可破封结算！" else ""
-                    _messages.tryEmit(
-                        "已铸造「${res.toTitle}」并转入 ${res.movedRecordCount} 笔记录（$amountText）$suffix"
-                    )
+                    _messages.tryEmit(formatTransferSuccessMessage(res, isFromPool = false))
                 },
                 onFailure = { err ->
                     _messages.tryEmit("转移失败：${err.message ?: "未知错误"}")
+                }
+            )
+        }
+    }
+
+    fun transferFromPoolToExistingWish(
+        toWishId: Long,
+        recordIds: List<Long>?,
+        maxAmountCents: Long?
+    ) {
+        viewModelScope.launch {
+            repository.transferFromPoolToExistingWish(
+                toWishId = toWishId,
+                recordIds = recordIds,
+                maxAmountCents = maxAmountCents
+            ).fold(
+                onSuccess = { res ->
+                    _selectedWishId.value = res.toWishId
+                    _messages.tryEmit(formatTransferSuccessMessage(res, isFromPool = true))
+                },
+                onFailure = { err ->
+                    _messages.tryEmit("奖池转出失败：${err.message ?: "未知错误"}")
+                }
+            )
+        }
+    }
+
+    fun createWishAndTransferFromPool(
+        recordIds: List<Long>?,
+        maxAmountCents: Long?,
+        title: String,
+        url: String?,
+        targetCents: Long,
+        emblem: CardEmblem,
+        iconImagePath: String?,
+        createdDate: String
+    ) {
+        viewModelScope.launch {
+            repository.createWishAndTransferFromPool(
+                recordIds = recordIds,
+                maxAmountCents = maxAmountCents,
+                title = title,
+                url = url,
+                targetCents = targetCents,
+                emblem = emblem,
+                iconImagePath = iconImagePath,
+                createdDate = createdDate
+            ).fold(
+                onSuccess = { res ->
+                    _selectedWishId.value = res.toWishId
+                    _messages.tryEmit(formatTransferSuccessMessage(res, isFromPool = true))
+                },
+                onFailure = { err ->
+                    _messages.tryEmit("奖池转出失败：${err.message ?: "未知错误"}")
                 }
             )
         }
@@ -270,6 +331,28 @@ class GoodsViewModel(
 
     fun postMessage(msg: String) {
         _messages.tryEmit(msg)
+    }
+
+    private fun formatTransferSuccessMessage(res: TransferResult, isFromPool: Boolean): String {
+        val toAmt = MoneyUtils.formatCents(res.toTargetAmountCents)
+        val overflowAmt = MoneyUtils.formatCents(res.overflowToPoolCents)
+        return buildString {
+            if (res.toTargetAmountCents > 0L) {
+                append("已转入 $toAmt 至「${res.toTitle}」")
+                if (res.targetReadyToSettle) append("（满额可破封）")
+            }
+            if (res.overflowToPoolCents > 0L) {
+                if (isNotEmpty()) append("，")
+                if (isFromPool) {
+                    append("超出部分 $overflowAmt 已留存奖池")
+                } else {
+                    append("多出 $overflowAmt 已放入奖池")
+                }
+            }
+            if (res.sourceDeleted) {
+                append("，原心愿卡已移除")
+            }
+        }
     }
 
     class Factory(private val repository: GoodsRepository) : ViewModelProvider.Factory {

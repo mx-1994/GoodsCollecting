@@ -28,11 +28,11 @@
 | :--- | :--- |
 | 构建工具链 | Gradle `9.4.1` · AGP `9.2.1`（内置 Kotlin `2.2.10`）· KSP `2.3.4` · JDK 21 |
 | UI 与状态 | Jetpack Compose BOM `2026.12.00` · Material 3 · 单 Activity + UDF (`ViewModel` + `StateFlow`) + 手写轻量状态路由 |
-| 数据存储 | Room `2.8.5` (SQLite · Schema v2 含 `MIGRATION_1_2`) · 2 张表（`wish_item`、`saving_record`）· 金额统一 `Long` 整数分 · 已攒总额 SQL `SUM` 实时聚合 |
-| 备份编解码 | Android 内置 `org.json` + `java.util.Base64`（零第三方序列化依赖），Schema v1（向后兼容且支持自定义圆形图标导出恢复） |
+| 数据存储 | Room `2.8.5` (SQLite · Schema v3 含 `MIGRATION_1_2` & `MIGRATION_2_3`) · 2 张表（`wish_item`、`saving_record`，`wish_id = NULL` 为奖池独立记录）· 金额统一 `Long` 整数分 · SQL `SUM` 实时聚合 |
+| 备份编解码 | Android 内置 `org.json` + `java.util.Base64`（零第三方序列化依赖），Schema v1（向后兼容且支持自定义圆形图标与 `poolRecords` 奖池记录导出恢复） |
 | 图标与图片 | 系统 Photo Picker（免存储权限）+ `ImageDecoder` 下采样 + 自研圆形选区裁切存 `256×256` WebP + 内存 `LruCache`（零 Glide/Coil） |
 | 依赖克制 | 不引入 Hilt / Retrofit / OkHttp / Glide / Lottie / Navigation-Compose |
-| 构建优化 | Release 开启 R8 Full Mode + 资源压缩（目标体积 `≤ 5 MB`，实测 `2.90 MB`） |
+| 构建优化 | Release 开启 R8 Full Mode + 资源压缩（目标体积 `≤ 5 MB`，实测 `2.95 MB`） |
 | Android 17 适配 | 全程 Edge-to-Edge、不锁竖屏、自适应窗口列宽（`GridCells.Adaptive`）、零敏感权限 |
 
 ---
@@ -71,6 +71,14 @@
 ---
 
 ## 5. 变更日志（Changelog）
+
+### `v1.4.0` — 2026-12-22
+- **feat**：新增与「悬赏牌桌」「藏品卡册」同级的第三大类——**奖池（Prize Pool）**（`PrizePoolScreen` + `PoolTransferSheet` + `TransferPlanner.planAllocation` + Room `MIGRATION_2_3`）：
+  - **转移溢出自动入奖池**：在「心愿卡 → 心愿卡（或当场新建心愿卡）」转移时，若转移金额超出目标卡剩余所需金额，按时间顺序（最旧优先）填满目标卡并自动精确拆分边界记录，多余部分分毫不差地落入奖池（`wish_id = NULL`），界面实时预览目标入账额与入奖池溢出额；
+  - **奖池独立「记一笔」**：无目标心愿卡时可直接在奖池界面记下克制金额（精确到分）、来源与年月日，形成独立奖池流水，支持单条撤销并实时计入全局累计省钱总额与自律战绩榜；
+  - **奖池调拨至心愿卡**：支持从奖池按「按记录勾选」或「指定金额（精确到分，FIFO 自动拆账）」转入任意蓄能中心愿卡或当场铸造新心愿卡，超出目标所需的部分自动留存奖池；
+  - **平滑迁移与备份兼容**：Room 升级至 Schema v3（`MIGRATION_2_3` 重建 `saving_record` 允许 `wish_id IS NULL` 且保留全部既有数据）；`BackupCodec` 新增可选 `poolRecords` 字段导出/恢复奖池独立流水，完全向后兼容旧版 JSON 备份。
+- 验证基线：27 项 JVM 单元测试通过（`TransferPlannerTest` 扩至 7 项、`BackupCodecTest` 扩至 3 项）；零编译警告；零新增权限；Release APK **2.95 MB**。
 
 ### `v1.3.0` — 2026-12-22
 - **feat**：新增「放弃/更换藏品时的蓄能金额与记录转移」功能（`TransferPlanner` + `TransferSavingsSheet` + Room `@Transaction` 原子迁移）：

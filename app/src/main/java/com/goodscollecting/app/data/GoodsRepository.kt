@@ -8,6 +8,7 @@ import com.goodscollecting.app.model.GlobalSummary
 import com.goodscollecting.app.model.SavingEntry
 import com.goodscollecting.app.model.SettlementReward
 import com.goodscollecting.app.model.SourceStat
+import com.goodscollecting.app.model.TransferPlanner
 import com.goodscollecting.app.model.TransferResult
 import com.goodscollecting.app.model.WishCard
 import kotlinx.coroutines.Dispatchers
@@ -26,13 +27,18 @@ class GoodsRepository(
     val completedWishes: Flow<List<WishCard>> = dao.observeCompletedWishes()
         .map { rows -> rows.map { it.toDomain() } }
 
+    val poolRecords: Flow<List<SavingEntry>> = dao.observePoolRecords()
+        .map { list -> list.map { it.toDomain() } }
+
     val globalSummary: Flow<GlobalSummary> = dao.observeGlobalSummary()
         .map { row ->
             GlobalSummary(
                 totalSavedCents = row.totalSavedCents,
                 totalRecordCount = row.totalRecordCount,
                 activeWishCount = row.activeWishCount,
-                completedWishCount = row.completedWishCount
+                completedWishCount = row.completedWishCount,
+                poolSavedCents = row.poolSavedCents,
+                poolRecordCount = row.poolRecordCount
             )
         }
 
@@ -45,17 +51,7 @@ class GoodsRepository(
         dao.observeWishById(wishId).map { it?.toDomain() }
 
     fun observeRecordsForWish(wishId: Long): Flow<List<SavingEntry>> =
-        dao.observeRecordsForWish(wishId).map { list ->
-            list.map {
-                SavingEntry(
-                    id = it.id,
-                    wishId = it.wishId,
-                    source = it.source,
-                    amountCents = it.amountCents,
-                    recordDate = it.recordDate
-                )
-            }
-        }
+        dao.observeRecordsForWish(wishId).map { list -> list.map { it.toDomain() } }
 
     suspend fun createWish(
         title: String,
@@ -126,12 +122,31 @@ class GoodsRepository(
         )
     }
 
+    /**
+     * Logs a standalone restraint saving directly into the Prize Pool (wish_id = NULL).
+     */
+    suspend fun addPoolSaving(
+        source: String,
+        amountCents: Long,
+        recordDate: String
+    ): Long {
+        return dao.insertSavingRecord(
+            SavingRecordEntity(
+                wishId = null,
+                source = source.trim(),
+                amountCents = amountCents,
+                recordDate = recordDate
+            )
+        )
+    }
+
     suspend fun deleteSaving(recordId: Long) {
         dao.deleteSavingRecordById(recordId)
     }
 
     /**
      * Transfers selected saving records from an active wish card into another existing active wish card.
+     * Any amount exceeding the target wish's remaining needed amount automatically spills into the Prize Pool.
      */
     suspend fun transferSavingsToExistingWish(
         fromWishId: Long,
@@ -147,28 +162,34 @@ class GoodsRepository(
         }
         val fromWish = dao.getWishEntityOnce(fromWishId)
             ?: return Result.failure(IllegalArgumentException("原心愿卡不存在"))
-        val toWish = dao.getWishEntityOnce(toWishId)
+        val toWishStats = dao.getWishWithStatsOnce(toWishId)
             ?: return Result.failure(IllegalArgumentException("目标心愿卡不存在"))
 
         if (fromWish.status != WishEntity.STATUS_ACTIVE) {
             return Result.failure(IllegalArgumentException("已收编藏品卡需先撤销收编后才能转出"))
         }
-        if (toWish.status != WishEntity.STATUS_ACTIVE) {
+        if (toWishStats.status != WishEntity.STATUS_ACTIVE) {
             return Result.failure(IllegalArgumentException("只能转入蓄能中的心愿卡"))
         }
 
-        val sourceRecords = dao.getRecordsForWishOnce(fromWishId)
         val idSet = recordIds.toSet()
-        val toMove = sourceRecords.filter { it.id in idSet }
+        val toMove = dao.getRecordsForWishOnce(fromWishId)
+            .filter { it.id in idSet }
+            .map { it.toDomain() }
         if (toMove.isEmpty()) {
             return Result.failure(IllegalArgumentException("没有可转移的蓄能记录"))
         }
 
-        val movedCents = toMove.sumOf { it.amountCents }
-        val deletedSource = dao.transferRecordsAtomic(
+        val targetRemaining = (toWishStats.targetCents - toWishStats.savedCents).coerceAtLeast(0L)
+        val plan = TransferPlanner.planAllocation(
+            selectedRecords = toMove,
+            targetCapacityCents = targetRemaining
+        )
+
+        val deletedSource = dao.applyAllocationAtomic(
             fromWishId = fromWishId,
             toWishId = toWishId,
-            recordIds = toMove.map { it.id },
+            ops = plan.ops,
             deleteSourceIfEmpty = deleteSourceIfEmpty
         )
         if (deletedSource && !fromWish.iconImagePath.isNullOrBlank()) {
@@ -184,9 +205,10 @@ class GoodsRepository(
             TransferResult(
                 fromTitle = fromWish.title,
                 toWishId = toWishId,
-                toTitle = toWish.title,
+                toTitle = toWishStats.title,
                 movedRecordCount = toMove.size,
-                movedAmountCents = movedCents,
+                toTargetAmountCents = plan.totalToTargetCents,
+                overflowToPoolCents = plan.totalToPoolCents,
                 sourceDeleted = deletedSource,
                 targetReadyToSettle = targetReady
             )
@@ -195,6 +217,7 @@ class GoodsRepository(
 
     /**
      * Creates a brand-new wish card and atomically transfers selected records from the abandoned wish into it.
+     * Any excess over the new wish's target price spills cleanly into the Prize Pool.
      */
     suspend fun createWishAndTransferSavings(
         fromWishId: Long,
@@ -216,14 +239,18 @@ class GoodsRepository(
             return Result.failure(IllegalArgumentException("已收编藏品卡需先撤销收编后才能转出"))
         }
 
-        val sourceRecords = dao.getRecordsForWishOnce(fromWishId)
         val idSet = recordIds.toSet()
-        val toMove = sourceRecords.filter { it.id in idSet }
+        val toMove = dao.getRecordsForWishOnce(fromWishId)
+            .filter { it.id in idSet }
+            .map { it.toDomain() }
         if (toMove.isEmpty()) {
             return Result.failure(IllegalArgumentException("没有可转移的蓄能记录"))
         }
 
-        val movedCents = toMove.sumOf { it.amountCents }
+        val plan = TransferPlanner.planAllocation(
+            selectedRecords = toMove,
+            targetCapacityCents = targetCents
+        )
         val newEntity = WishEntity(
             title = title.trim(),
             url = url?.trim()?.ifBlank { null },
@@ -234,25 +261,166 @@ class GoodsRepository(
             createdDate = createdDate
         )
 
-        val (newWishId, deletedSource) = dao.createWishAndTransferAtomic(
+        val (newWishId, deletedSource) = dao.createWishAndApplyAllocationAtomic(
             newWish = newEntity,
             fromWishId = fromWishId,
-            recordIds = toMove.map { it.id },
+            ops = plan.ops,
             deleteSourceIfEmpty = deleteSourceIfEmpty
         )
         if (deletedSource && !fromWish.iconImagePath.isNullOrBlank()) {
             withContext(Dispatchers.IO) { iconStorage.deleteIcon(fromWish.iconImagePath) }
         }
 
-        val targetReady = targetCents > 0L && movedCents >= targetCents
+        val targetReady = targetCents > 0L && plan.totalToTargetCents >= targetCents
         return Result.success(
             TransferResult(
                 fromTitle = fromWish.title,
                 toWishId = newWishId,
                 toTitle = newEntity.title,
                 movedRecordCount = toMove.size,
-                movedAmountCents = movedCents,
+                toTargetAmountCents = plan.totalToTargetCents,
+                overflowToPoolCents = plan.totalToPoolCents,
                 sourceDeleted = deletedSource,
+                targetReadyToSettle = targetReady
+            )
+        )
+    }
+
+    /**
+     * Transfers savings from the Prize Pool into an existing active wish card.
+     * Supports transferring either specific selected records or a custom cent-exact amount (FIFO).
+     * Never overfills past targetRemainingCents — any excess stays safely in the Prize Pool.
+     */
+    suspend fun transferFromPoolToExistingWish(
+        toWishId: Long,
+        recordIds: List<Long>?,
+        maxAmountCents: Long?
+    ): Result<TransferResult> {
+        val toWishStats = dao.getWishWithStatsOnce(toWishId)
+            ?: return Result.failure(IllegalArgumentException("目标心愿卡不存在"))
+        if (toWishStats.status != WishEntity.STATUS_ACTIVE) {
+            return Result.failure(IllegalArgumentException("只能转入蓄能中的心愿卡"))
+        }
+        val targetRemaining = (toWishStats.targetCents - toWishStats.savedCents).coerceAtLeast(0L)
+        if (targetRemaining <= 0L) {
+            return Result.failure(IllegalArgumentException("「${toWishStats.title}」已满额，无需再从奖池转入"))
+        }
+
+        val allPool = dao.getPoolRecordsOnce().map { it.toDomain() }
+        val candidates = if (recordIds != null) {
+            val idSet = recordIds.toSet()
+            allPool.filter { it.id in idSet }
+        } else {
+            allPool
+        }
+        if (candidates.isEmpty()) {
+            return Result.failure(IllegalArgumentException("奖池中暂无可转出的记录"))
+        }
+
+        val candidateSum = candidates.sumOf { it.amountCents }
+        val requestedCap = maxAmountCents?.coerceIn(0L, candidateSum) ?: candidateSum
+        if (requestedCap <= 0L) {
+            return Result.failure(IllegalArgumentException("请输入大于 0 的转出金额"))
+        }
+        val effectiveCap = minOf(requestedCap, targetRemaining)
+
+        val plan = TransferPlanner.planAllocation(
+            selectedRecords = candidates,
+            targetCapacityCents = effectiveCap
+        )
+        dao.applyAllocationAtomic(
+            fromWishId = null,
+            toWishId = toWishId,
+            ops = plan.ops,
+            deleteSourceIfEmpty = false
+        )
+
+        val updatedTarget = dao.getWishWithStatsOnce(toWishId)
+        val targetReady = updatedTarget != null &&
+            updatedTarget.targetCents > 0L &&
+            updatedTarget.savedCents >= updatedTarget.targetCents
+
+        val movedCount = plan.ops.count { it.toTargetCents > 0L }
+        val remainedInPool = (requestedCap - plan.totalToTargetCents).coerceAtLeast(0L)
+
+        return Result.success(
+            TransferResult(
+                fromTitle = "奖池",
+                toWishId = toWishId,
+                toTitle = toWishStats.title,
+                movedRecordCount = movedCount,
+                toTargetAmountCents = plan.totalToTargetCents,
+                overflowToPoolCents = remainedInPool,
+                sourceDeleted = false,
+                targetReadyToSettle = targetReady
+            )
+        )
+    }
+
+    /**
+     * Forges a brand-new wish card and transfers funds from the Prize Pool into it (excess stays in Prize Pool).
+     */
+    suspend fun createWishAndTransferFromPool(
+        recordIds: List<Long>?,
+        maxAmountCents: Long?,
+        title: String,
+        url: String?,
+        targetCents: Long,
+        emblem: CardEmblem,
+        iconImagePath: String?,
+        createdDate: String = DateUtils.todayIso()
+    ): Result<TransferResult> {
+        val allPool = dao.getPoolRecordsOnce().map { it.toDomain() }
+        val candidates = if (recordIds != null) {
+            val idSet = recordIds.toSet()
+            allPool.filter { it.id in idSet }
+        } else {
+            allPool
+        }
+        if (candidates.isEmpty()) {
+            return Result.failure(IllegalArgumentException("奖池中暂无可转出的记录"))
+        }
+
+        val candidateSum = candidates.sumOf { it.amountCents }
+        val requestedCap = maxAmountCents?.coerceIn(0L, candidateSum) ?: candidateSum
+        if (requestedCap <= 0L) {
+            return Result.failure(IllegalArgumentException("请输入大于 0 的转出金额"))
+        }
+        val effectiveCap = minOf(requestedCap, targetCents)
+        val plan = TransferPlanner.planAllocation(
+            selectedRecords = candidates,
+            targetCapacityCents = effectiveCap
+        )
+
+        val newEntity = WishEntity(
+            title = title.trim(),
+            url = url?.trim()?.ifBlank { null },
+            targetCents = targetCents,
+            emblemId = emblem.id,
+            iconImagePath = iconImagePath,
+            status = WishEntity.STATUS_ACTIVE,
+            createdDate = createdDate
+        )
+        val (newWishId, _) = dao.createWishAndApplyAllocationAtomic(
+            newWish = newEntity,
+            fromWishId = null,
+            ops = plan.ops,
+            deleteSourceIfEmpty = false
+        )
+
+        val movedCount = plan.ops.count { it.toTargetCents > 0L }
+        val remainedInPool = (requestedCap - plan.totalToTargetCents).coerceAtLeast(0L)
+        val targetReady = targetCents > 0L && plan.totalToTargetCents >= targetCents
+
+        return Result.success(
+            TransferResult(
+                fromTitle = "奖池",
+                toWishId = newWishId,
+                toTitle = newEntity.title,
+                movedRecordCount = movedCount,
+                toTargetAmountCents = plan.totalToTargetCents,
+                overflowToPoolCents = remainedInPool,
+                sourceDeleted = false,
                 targetReadyToSettle = targetReady
             )
         )
@@ -334,11 +502,11 @@ class GoodsRepository(
         }
         when (mode) {
             BackupImportMode.REPLACE -> {
-                dao.replaceAllData(materialized)
+                dao.replaceAllData(materialized, parsed.poolRecords)
                 val keepIcons = materialized.mapNotNull { it.first.iconImagePath }.toSet()
                 withContext(Dispatchers.IO) { iconStorage.pruneUnusedIcons(keepIcons) }
             }
-            BackupImportMode.MERGE -> dao.mergeData(materialized)
+            BackupImportMode.MERGE -> dao.mergeData(materialized, parsed.poolRecords)
         }
         return Result.success(
             BackupResult(
@@ -347,6 +515,14 @@ class GoodsRepository(
             )
         )
     }
+
+    private fun SavingRecordEntity.toDomain(): SavingEntry = SavingEntry(
+        id = id,
+        wishId = wishId,
+        source = source,
+        amountCents = amountCents,
+        recordDate = recordDate
+    )
 
     private fun WishWithStatsRow.toDomain(): WishCard = WishCard(
         id = id,

@@ -12,7 +12,7 @@ import org.junit.Test
 class BackupCodecTest {
 
     @Test
-    fun encodeAndDecode_roundTripPreservesAllFieldsAndCustomIconBytes() {
+    fun encodeAndDecode_roundTripPreservesWishesCustomIconsAndPoolRecords() {
         val fakeIconBytes = byteArrayOf(0x52, 0x49, 0x46, 0x46, 0x12, 0x34, 0x56)
         val wishes = listOf(
             WishEntity(
@@ -42,7 +42,8 @@ class BackupCodecTest {
         val records = listOf(
             SavingRecordEntity(id = 10L, wishId = 1L, source = "没喝奶茶", amountCents = 2000L, recordDate = "2026-12-02"),
             SavingRecordEntity(id = 11L, wishId = 1L, source = "改坐地铁", amountCents = 1850L, recordDate = "2026-12-05"),
-            SavingRecordEntity(id = 12L, wishId = 2L, source = "自己做晚饭", amountCents = 132050L, recordDate = "2026-12-20")
+            SavingRecordEntity(id = 12L, wishId = 2L, source = "自己做晚饭", amountCents = 132050L, recordDate = "2026-12-20"),
+            SavingRecordEntity(id = 13L, wishId = null, source = "忍住没买盲盒", amountCents = 6900L, recordDate = "2026-12-22")
         )
 
         val json = BackupCodec.encode(
@@ -55,7 +56,7 @@ class BackupCodecTest {
 
         assertEquals("2026-12-22", decoded.exportedDate)
         assertEquals(2, decoded.wishCount)
-        assertEquals(3, decoded.recordCount)
+        assertEquals(4, decoded.recordCount)
 
         val first = decoded.entries[0]
         assertEquals("客制化机械键盘", first.wish.title)
@@ -70,6 +71,39 @@ class BackupCodecTest {
         assertEquals("2026-12-20", second.wish.completedDate)
         assertEquals(132050L, second.wish.completedSavedCents)
         assertNull(second.iconImageBase64)
+
+        assertEquals(1, decoded.poolRecords.size)
+        assertNull(decoded.poolRecords[0].wishId)
+        assertEquals("忍住没买盲盒", decoded.poolRecords[0].source)
+        assertEquals(6900L, decoded.poolRecords[0].amountCents)
+        assertEquals("2026-12-22", decoded.poolRecords[0].recordDate)
+    }
+
+    @Test
+    fun decode_legacyBackupWithoutPoolRecords_succeedsCleanly() {
+        val legacyJson = """
+            {
+              "app": "GoodsCollecting",
+              "schemaVersion": 1,
+              "exportedDate": "2026-12-21",
+              "wishes": [
+                {
+                  "title": "旧版心愿",
+                  "targetCents": 10000,
+                  "emblemId": "crown",
+                  "status": 0,
+                  "createdDate": "2026-12-21",
+                  "records": [
+                    {"source": "没喝咖啡", "amountCents": 1500, "recordDate": "2026-12-21"}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val decoded = BackupCodec.decode(legacyJson).getOrThrow()
+        assertEquals(1, decoded.wishCount)
+        assertEquals(1, decoded.recordCount)
+        assertTrue(decoded.poolRecords.isEmpty())
     }
 
     @Test

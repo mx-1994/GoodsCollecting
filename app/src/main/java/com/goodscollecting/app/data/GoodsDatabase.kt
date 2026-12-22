@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [WishEntity::class, SavingRecordEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class GoodsDatabase : RoomDatabase() {
@@ -22,13 +22,40 @@ abstract class GoodsDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS saving_record_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        wish_id INTEGER,
+                        source TEXT NOT NULL,
+                        amount_cents INTEGER NOT NULL,
+                        record_date TEXT NOT NULL,
+                        FOREIGN KEY(wish_id) REFERENCES wish_item(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO saving_record_new (id, wish_id, source, amount_cents, record_date)
+                    SELECT id, wish_id, source, amount_cents, record_date FROM saving_record
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE saving_record")
+                db.execSQL("ALTER TABLE saving_record_new RENAME TO saving_record")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_saving_record_wish_id ON saving_record (wish_id)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_saving_record_record_date ON saving_record (record_date)")
+            }
+        }
+
         fun create(context: Context): GoodsDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 GoodsDatabase::class.java,
                 "goods_collecting.db"
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

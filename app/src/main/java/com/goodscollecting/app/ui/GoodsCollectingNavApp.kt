@@ -59,11 +59,14 @@ import com.goodscollecting.app.ui.components.BackupDialog
 import com.goodscollecting.app.ui.components.CardGameSnackbarHost
 import com.goodscollecting.app.ui.components.LocalCardIconStorage
 import com.goodscollecting.app.ui.components.OpenLinkChooserSheet
+import com.goodscollecting.app.ui.components.PoolTransferSheet
 import com.goodscollecting.app.ui.components.QuickSaveSheet
 import com.goodscollecting.app.ui.components.TransferSavingsSheet
 import com.goodscollecting.app.ui.components.WishEditorSheet
 import com.goodscollecting.app.ui.screens.CollectionBinderScreen
 import com.goodscollecting.app.ui.screens.DeckHomeScreen
+import com.goodscollecting.app.ui.screens.PrizePoolScreen
+import com.goodscollecting.app.ui.screens.PrizePoolVaultIcon
 import com.goodscollecting.app.ui.screens.SettlementScreen
 import com.goodscollecting.app.ui.screens.WishDetailScreen
 import com.goodscollecting.app.ui.theme.CardGameColors
@@ -73,6 +76,7 @@ import kotlinx.coroutines.withContext
 
 private enum class MainDeckTab {
     DECK,
+    POOL,
     BINDER
 }
 
@@ -82,6 +86,12 @@ private data class PendingCreateWithTransfer(
     val recordIds: List<Long>,
     val movedAmountCents: Long,
     val deleteSourceIfEmpty: Boolean
+)
+
+private data class PendingCreateFromPool(
+    val recordIds: List<Long>?,
+    val maxAmountCents: Long?,
+    val displayAmountCents: Long
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -105,6 +115,7 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
 
     val activeWishes by viewModel.activeWishes.collectAsStateWithLifecycle()
     val completedWishes by viewModel.completedWishes.collectAsStateWithLifecycle()
+    val poolRecords by viewModel.poolRecords.collectAsStateWithLifecycle()
     val summary by viewModel.globalSummary.collectAsStateWithLifecycle()
     val topSources by viewModel.topSources.collectAsStateWithLifecycle()
     val selectedWishId by viewModel.selectedWishId.collectAsStateWithLifecycle()
@@ -115,10 +126,13 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
 
     var currentTab by remember { mutableStateOf(MainDeckTab.DECK) }
     var quickSaveTarget by remember { mutableStateOf<WishCard?>(null) }
+    var showPoolSaveSheet by remember { mutableStateOf(false) }
+    var showPoolTransferSheet by remember { mutableStateOf(false) }
     var showCreateWishSheet by remember { mutableStateOf(false) }
     var editingWish by remember { mutableStateOf<WishCard?>(null) }
     var transferSourceWish by remember { mutableStateOf<WishCard?>(null) }
     var pendingCreateTransfer by remember { mutableStateOf<PendingCreateWithTransfer?>(null) }
+    var pendingCreateFromPool by remember { mutableStateOf<PendingCreateFromPool?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var pendingImportMode by remember { mutableStateOf(BackupImportMode.MERGE) }
     var linkToOpen by remember { mutableStateOf<String?>(null) }
@@ -284,7 +298,11 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
                                 border = BorderStroke(0.8.dp, CardGameColors.FrameHairline)
                             ) {
                                 Text(
-                                    text = if (currentTab == MainDeckTab.DECK) "牌桌" else "卡册",
+                                    text = when (currentTab) {
+                                        MainDeckTab.DECK -> "牌桌"
+                                        MainDeckTab.POOL -> "奖池"
+                                        MainDeckTab.BINDER -> "卡册"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = CardGameColors.SlateText,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -307,8 +325,8 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
                 )
             },
             floatingActionButton = {
-                if (currentTab == MainDeckTab.DECK) {
-                    ExtendedFloatingActionButton(
+                when (currentTab) {
+                    MainDeckTab.DECK -> ExtendedFloatingActionButton(
                         onClick = { showCreateWishSheet = true },
                         containerColor = CardGameColors.SovereignGold,
                         contentColor = Color(0xFF1D1302),
@@ -324,6 +342,25 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
                             Text("铸造心愿卡", style = MaterialTheme.typography.labelLarge)
                         }
                     )
+
+                    MainDeckTab.POOL -> ExtendedFloatingActionButton(
+                        onClick = { showPoolSaveSheet = true },
+                        containerColor = CardGameColors.EmeraldEnergy,
+                        contentColor = Color(0xFF042216),
+                        shape = RoundedCornerShape(16.dp),
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        },
+                        text = {
+                            Text("记一笔", style = MaterialTheme.typography.labelLarge)
+                        }
+                    )
+
+                    MainDeckTab.BINDER -> Unit
                 }
             },
             bottomBar = {
@@ -331,31 +368,46 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
                     containerColor = CardGameColors.TabletopFelt,
                     tonalElevation = 0.dp
                 ) {
+                    val navItemColors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = CardGameColors.SovereignGoldBright,
+                        selectedTextColor = CardGameColors.SovereignGoldBright,
+                        indicatorColor = CardGameColors.SovereignGold.copy(alpha = 0.16f),
+                        unselectedIconColor = CardGameColors.MutedText,
+                        unselectedTextColor = CardGameColors.MutedText
+                    )
                     NavigationBarItem(
                         selected = currentTab == MainDeckTab.DECK,
                         onClick = { currentTab = MainDeckTab.DECK },
                         icon = { Icon(Icons.Default.Home, contentDescription = null) },
                         label = { Text("悬赏牌桌 (${summary.activeWishCount})") },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = CardGameColors.SovereignGoldBright,
-                            selectedTextColor = CardGameColors.SovereignGoldBright,
-                            indicatorColor = CardGameColors.SovereignGold.copy(alpha = 0.16f),
-                            unselectedIconColor = CardGameColors.MutedText,
-                            unselectedTextColor = CardGameColors.MutedText
-                        )
+                        colors = navItemColors
+                    )
+                    NavigationBarItem(
+                        selected = currentTab == MainDeckTab.POOL,
+                        onClick = { currentTab = MainDeckTab.POOL },
+                        icon = {
+                            PrizePoolVaultIcon(
+                                tint = if (currentTab == MainDeckTab.POOL) {
+                                    CardGameColors.SovereignGoldBright
+                                } else {
+                                    CardGameColors.MutedText
+                                },
+                                size = 22.dp
+                            )
+                        },
+                        label = {
+                            Text(
+                                if (summary.poolRecordCount > 0) "奖池 (${summary.poolRecordCount})" else "奖池"
+                            )
+                        },
+                        colors = navItemColors
                     )
                     NavigationBarItem(
                         selected = currentTab == MainDeckTab.BINDER,
                         onClick = { currentTab = MainDeckTab.BINDER },
                         icon = { Icon(Icons.Default.Star, contentDescription = null) },
                         label = { Text("藏品卡册 (${summary.completedWishCount})") },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = CardGameColors.SovereignGoldBright,
-                            selectedTextColor = CardGameColors.SovereignGoldBright,
-                            indicatorColor = CardGameColors.SovereignGold.copy(alpha = 0.16f),
-                            unselectedIconColor = CardGameColors.MutedText,
-                            unselectedTextColor = CardGameColors.MutedText
-                        )
+                        colors = navItemColors
                     )
                 }
             }
@@ -373,6 +425,15 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
                         onQuickSaveClick = { quickSaveTarget = it },
                         onSettleClick = { viewModel.settleWish(it.id) },
                         onCreateWishClick = { showCreateWishSheet = true },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    MainDeckTab.POOL -> PrizePoolScreen(
+                        poolBalanceCents = summary.poolSavedCents,
+                        poolRecords = poolRecords,
+                        onAddPoolSavingClick = { showPoolSaveSheet = true },
+                        onTransferToWishClick = { showPoolTransferSheet = true },
+                        onDeleteRecord = { entry -> viewModel.deleteSaving(entry.id) },
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -477,10 +538,72 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
         )
     }
 
+    if (showPoolSaveSheet) {
+        QuickSaveSheet(
+            targetCard = null,
+            poolBalanceCents = summary.poolSavedCents,
+            onDismiss = { showPoolSaveSheet = false },
+            onSubmit = { amountCents, source, recordDate ->
+                viewModel.addPoolSaving(
+                    amountCents = amountCents,
+                    source = source,
+                    recordDate = recordDate
+                )
+                showPoolSaveSheet = false
+            }
+        )
+    }
+
+    if (showPoolTransferSheet) {
+        PoolTransferSheet(
+            poolRecords = poolRecords,
+            activeWishes = activeWishes,
+            onDismiss = { showPoolTransferSheet = false },
+            onTransferToExisting = { toWishId, recordIds, maxAmountCents ->
+                showPoolTransferSheet = false
+                viewModel.transferFromPoolToExistingWish(
+                    toWishId = toWishId,
+                    recordIds = recordIds,
+                    maxAmountCents = maxAmountCents
+                )
+            },
+            onProceedToCreateNew = { recordIds, maxAmountCents, displayAmountCents ->
+                showPoolTransferSheet = false
+                pendingCreateFromPool = PendingCreateFromPool(
+                    recordIds = recordIds,
+                    maxAmountCents = maxAmountCents,
+                    displayAmountCents = displayAmountCents
+                )
+            }
+        )
+    }
+
+    pendingCreateFromPool?.let { pending ->
+        WishEditorSheet(
+            editingCard = null,
+            transferBannerText = "铸造完成后将从奖池自动注入 ${MoneyUtils.formatCents(pending.displayAmountCents)}（若超出新卡目标，多余部分保留在奖池）",
+            confirmButtonLabel = "铸造并注入 ${MoneyUtils.formatCents(pending.displayAmountCents)}",
+            onDismiss = { pendingCreateFromPool = null },
+            onSave = { title, url, targetCents, emblem, iconImagePath, createdDate ->
+                pendingCreateFromPool = null
+                viewModel.createWishAndTransferFromPool(
+                    recordIds = pending.recordIds,
+                    maxAmountCents = pending.maxAmountCents,
+                    title = title,
+                    url = url,
+                    targetCents = targetCents,
+                    emblem = emblem,
+                    iconImagePath = iconImagePath,
+                    createdDate = createdDate
+                )
+            }
+        )
+    }
+
     pendingCreateTransfer?.let { pending ->
         WishEditorSheet(
             editingCard = null,
-            transferBannerText = "铸造完成后将自动承接「${pending.fromWishTitle}」的 ${pending.recordIds.size} 笔记录（${MoneyUtils.formatCents(pending.movedAmountCents)}）",
+            transferBannerText = "铸造完成后将自动承接「${pending.fromWishTitle}」的 ${pending.recordIds.size} 笔记录（${MoneyUtils.formatCents(pending.movedAmountCents)}，超出目标部分自动入奖池）",
             confirmButtonLabel = "铸造并承接 ${MoneyUtils.formatCents(pending.movedAmountCents)}",
             onDismiss = { pendingCreateTransfer = null },
             onSave = { title, url, targetCents, emblem, iconImagePath, createdDate ->

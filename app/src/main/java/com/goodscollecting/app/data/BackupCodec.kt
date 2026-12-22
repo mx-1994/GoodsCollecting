@@ -15,14 +15,16 @@ data class ParsedWishBackup(
 
 data class ParsedBackup(
     val exportedDate: String,
-    val entries: List<ParsedWishBackup>
+    val entries: List<ParsedWishBackup>,
+    val poolRecords: List<SavingRecordEntity> = emptyList()
 ) {
     val wishCount: Int get() = entries.size
-    val recordCount: Int get() = entries.sumOf { it.records.size }
+    val recordCount: Int get() = entries.sumOf { it.records.size } + poolRecords.size
 }
 
 /**
  * Lightweight, zero-external-dependency JSON serializer/validator for backup & restore.
+ * Backward compatible with backups exported prior to Prize Pool support.
  */
 object BackupCodec {
     private const val APP_ID = "GoodsCollecting"
@@ -34,7 +36,8 @@ object BackupCodec {
         exportedDate: String = DateUtils.todayIso(),
         readIconBytes: (String?) -> ByteArray? = { null }
     ): String {
-        val recordsByWish = records.groupBy { it.wishId }
+        val recordsByWish = records.filter { it.wishId != null }.groupBy { it.wishId!! }
+        val poolRecords = records.filter { it.wishId == null }
         val wishesArray = JSONArray()
 
         for (wish in wishes) {
@@ -58,17 +61,16 @@ object BackupCodec {
 
                 val recArray = JSONArray()
                 for (rec in recordsByWish[wish.id].orEmpty()) {
-                    recArray.put(
-                        JSONObject().apply {
-                            put("source", rec.source)
-                            put("amountCents", rec.amountCents)
-                            put("recordDate", rec.recordDate)
-                        }
-                    )
+                    recArray.put(rec.toJsonObject())
                 }
                 put("records", recArray)
             }
             wishesArray.put(wishObj)
+        }
+
+        val poolArray = JSONArray()
+        for (rec in poolRecords) {
+            poolArray.put(rec.toJsonObject())
         }
 
         val root = JSONObject().apply {
@@ -76,6 +78,9 @@ object BackupCodec {
             put("schemaVersion", SCHEMA_VERSION)
             put("exportedDate", exportedDate)
             put("wishes", wishesArray)
+            if (poolArray.length() > 0) {
+                put("poolRecords", poolArray)
+            }
         }
         return root.toString(2)
     }
@@ -132,30 +137,7 @@ object BackupCodec {
             val completedSaved = if (w.isNull("completedSavedCents")) null else w.optLong("completedSavedCents")
 
             val recArray = w.optJSONArray("records") ?: JSONArray()
-            val recList = ArrayList<SavingRecordEntity>(recArray.length())
-            for (j in 0 until recArray.length()) {
-                val r = recArray.optJSONObject(j)
-                    ?: throw IllegalArgumentException("心愿「$title」第 ${j + 1} 条流水格式错误")
-                val source = r.optString("source", "").trim()
-                require(source.isNotEmpty()) { "心愿「$title」第 ${j + 1} 条流水来源为空" }
-
-                val amountCents = r.optLong("amountCents", -1L)
-                require(amountCents > 0L) { "心愿「$title」第 ${j + 1} 条流水金额非法" }
-
-                val recordDate = r.optString("recordDate", "")
-                require(DateUtils.isValidIsoDate(recordDate)) {
-                    "心愿「$title」第 ${j + 1} 条流水日期非法（需为 YYYY-MM-DD）"
-                }
-
-                recList.add(
-                    SavingRecordEntity(
-                        wishId = 0L,
-                        source = source,
-                        amountCents = amountCents,
-                        recordDate = recordDate
-                    )
-                )
-            }
+            val recList = parseRecordArray(recArray, ownerLabel = "心愿「$title」", wishId = 0L)
 
             val wishEntity = WishEntity(
                 title = title,
@@ -174,17 +156,63 @@ object BackupCodec {
             result.add(ParsedWishBackup(wish = wishEntity, records = recList, iconImageBase64 = iconImageBase64))
         }
 
+        val poolArray = root.optJSONArray("poolRecords")
+        val poolRecords = if (poolArray != null) {
+            parseRecordArray(poolArray, ownerLabel = "奖池", wishId = null)
+        } else {
+            emptyList()
+        }
+
         // Verify rarity computation works cleanly for all targets
         result.forEach { entry -> CardRarity.fromTargetCents(entry.wish.targetCents) }
 
         ParsedBackup(
             exportedDate = exportedDate,
-            entries = result
+            entries = result,
+            poolRecords = poolRecords
         )
     }
 
     fun decodeBase64Bytes(base64: String?): ByteArray? {
         if (base64.isNullOrBlank()) return null
         return runCatching { Base64.getDecoder().decode(base64) }.getOrNull()
+    }
+
+    private fun SavingRecordEntity.toJsonObject(): JSONObject = JSONObject().apply {
+        put("source", source)
+        put("amountCents", amountCents)
+        put("recordDate", recordDate)
+    }
+
+    private fun parseRecordArray(
+        recArray: JSONArray,
+        ownerLabel: String,
+        wishId: Long?
+    ): List<SavingRecordEntity> {
+        val list = ArrayList<SavingRecordEntity>(recArray.length())
+        for (j in 0 until recArray.length()) {
+            val r = recArray.optJSONObject(j)
+                ?: throw IllegalArgumentException("${ownerLabel}第 ${j + 1} 条流水格式错误")
+            val source = r.optString("source", "").trim()
+            require(source.isNotEmpty()) { "${ownerLabel}第 ${j + 1} 条流水来源为空" }
+
+            val amountCents = r.optLong("amountCents", -1L)
+            require(amountCents > 0L) { "${ownerLabel}第 ${j + 1} 条流水金额非法" }
+
+            val recordDate = r.optString("recordDate", "")
+            require(DateUtils.isValidIsoDate(recordDate)) {
+                "${ownerLabel}第 ${j + 1} 条流水日期非法（需为 YYYY-MM-DD）"
+            }
+
+            list.add(
+                SavingRecordEntity(
+                    wishId = wishId,
+                    source = source,
+                    amountCents = amountCents,
+                    recordDate = recordDate
+                )
+            )
+        }
+        return list
     }
 }

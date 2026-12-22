@@ -57,7 +57,7 @@ data class SavingRecordEntity(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
     @ColumnInfo(name = "wish_id")
-    val wishId: Long,
+    val wishId: Long?,
     val source: String,
     @ColumnInfo(name = "amount_cents")
     val amountCents: Long,
@@ -105,5 +105,9 @@ data class GlobalSummaryRow(
     @ColumnInfo(name = "active_wish_count")
     val activeWishCount: Int,
     @ColumnInfo(name = "completed_wish_count")
-    val completedWishCount: Int
+    val completedWishCount: Int,
+    @ColumnInfo(name = "pool_saved_cents")
+    val poolSavedCents: Long,
+    @ColumnInfo(name = "pool_record_count")
+    val poolRecordCount: Int
 )

@@ -275,6 +275,8 @@ fun TransferSavingsSheet(
                     }
                     TransferTargetCardRow(
                         target = target,
+                        toTargetCents = cardPreview.toTargetAmountCents,
+                        overflowToPoolCents = cardPreview.overflowToPoolCents,
                         afterSavedCents = cardPreview.targetAfterSavedCents ?: target.savedCents,
                         afterPercent = cardPreview.targetAfterProgressPercent ?: target.progressPercentInt,
                         becomesReady = cardPreview.targetBecomesReady,
@@ -340,6 +342,26 @@ fun TransferSavingsSheet(
                             )
                         }
                     }
+                }
+            }
+
+            if (preview.overflowToPoolCents > 0L && selectedTargetCard != null) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = CardGameColors.SovereignGold.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, CardGameColors.SovereignGold.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (preview.toTargetAmountCents > 0L) {
+                            "溢出自动入奖池：「${selectedTargetCard.title}」只需 ${MoneyUtils.formatCents(preview.toTargetAmountCents)} 即满额，多出的 ${MoneyUtils.formatCents(preview.overflowToPoolCents)} 将自动放入奖池。"
+                        } else {
+                            "「${selectedTargetCard.title}」已满额，所选 ${MoneyUtils.formatCents(preview.overflowToPoolCents)} 将全部放入奖池。"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CardGameColors.SovereignGoldBright,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
                 }
             }
 
@@ -423,10 +445,16 @@ fun TransferSavingsSheet(
             ) {
                 val buttonText = when (val dest = destination) {
                     is TransferDestination.Existing -> {
-                        if (canConfirm) {
-                            "确认转入「${dest.card.title}」+${MoneyUtils.formatCents(preview.selectedAmountCents)}"
-                        } else {
+                        if (!canConfirm) {
                             "请至少勾选 1 条记录"
+                        } else if (preview.overflowToPoolCents > 0L) {
+                            if (preview.toTargetAmountCents > 0L) {
+                                "转入 ${MoneyUtils.formatCents(preview.toTargetAmountCents)} · 多出 ${MoneyUtils.formatCents(preview.overflowToPoolCents)} 入奖池"
+                            } else {
+                                "全部 ${MoneyUtils.formatCents(preview.overflowToPoolCents)} 放入奖池"
+                            }
+                        } else {
+                            "确认转入「${dest.card.title}」+${MoneyUtils.formatCents(preview.toTargetAmountCents)}"
                         }
                     }
                     TransferDestination.CreateNew -> {
@@ -451,6 +479,8 @@ fun TransferSavingsSheet(
 @Composable
 private fun TransferTargetCardRow(
     target: WishCard,
+    toTargetCents: Long,
+    overflowToPoolCents: Long,
     afterSavedCents: Long,
     afterPercent: Int,
     becomesReady: Boolean,
@@ -498,19 +528,24 @@ private fun TransferTargetCardRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "当前 ${MoneyUtils.formatCents(target.savedCents)} / ${MoneyUtils.formatCents(target.targetCents)}",
+                    text = "当前 ${MoneyUtils.formatCents(target.savedCents)} / ${MoneyUtils.formatCents(target.targetCents)} · 还差 ${MoneyUtils.formatCents(target.remainingCents)}",
                     style = MaterialTheme.typography.labelSmall,
                     color = CardGameColors.MutedText
                 )
                 Text(
-                    text = if (becomesReady) {
-                        "★ 转入后 ${MoneyUtils.formatCents(afterSavedCents)} · 满额可破封结算"
-                    } else {
-                        "转入后 ${MoneyUtils.formatCents(afterSavedCents)} ($afterPercent%)"
+                    text = when {
+                        overflowToPoolCents > 0L && toTargetCents > 0L ->
+                            "★ 转入 ${MoneyUtils.formatCents(toTargetCents)} 满额 · 多出 ${MoneyUtils.formatCents(overflowToPoolCents)} 入奖池"
+                        overflowToPoolCents > 0L ->
+                            "目标已满额 · 全部 ${MoneyUtils.formatCents(overflowToPoolCents)} 入奖池"
+                        becomesReady ->
+                            "★ 转入后 ${MoneyUtils.formatCents(afterSavedCents)} · 满额可破封结算"
+                        else ->
+                            "转入后 ${MoneyUtils.formatCents(afterSavedCents)} ($afterPercent%)"
                     },
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = if (becomesReady) CardGameColors.SovereignGoldBright else CardGameColors.EmeraldEnergy
+                    color = if (becomesReady || overflowToPoolCents > 0L) CardGameColors.SovereignGoldBright else CardGameColors.EmeraldEnergy
                 )
             }
 

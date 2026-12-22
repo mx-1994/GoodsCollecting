@@ -166,16 +166,22 @@ private fun PlayerVaultHud(summary: GlobalSummary) {
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HudMiniSlot(
-                        label = "蓄能中心愿",
+                        label = "蓄能中",
                         value = "${summary.activeWishCount} 张",
                         valueColor = CardGameColors.IvoryText,
                         modifier = Modifier.weight(1f)
                     )
                     HudMiniSlot(
-                        label = "已收编藏品",
+                        label = "奖池",
+                        value = MoneyUtils.formatCents(summary.poolSavedCents),
+                        valueColor = CardGameColors.EmeraldEnergy,
+                        modifier = Modifier.weight(1.25f)
+                    )
+                    HudMiniSlot(
+                        label = "已收编",
                         value = "${summary.completedWishCount} 张",
                         valueColor = CardGameColors.SovereignGoldBright,
                         modifier = Modifier.weight(1f)
@@ -199,15 +205,14 @@ private fun HudMiniSlot(
         border = BorderStroke(0.8.dp, CardGameColors.FrameHairline),
         modifier = modifier
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(text = label, style = MaterialTheme.typography.labelMedium, color = CardGameColors.MutedText)
-            Text(text = value, style = MaterialTheme.typography.titleMedium, color = valueColor)
+            Text(text = label, style = MaterialTheme.typography.labelSmall, color = CardGameColors.MutedText)
+            Text(text = value, style = MaterialTheme.typography.titleMedium, color = valueColor, maxLines = 1)
         }
     }
 }
