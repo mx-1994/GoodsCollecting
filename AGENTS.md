@@ -1,7 +1,8 @@
 # GoodsCollecting — Agent Working Rules
 
 ## 1. Start Every Session With Context
-- Before proposing changes or writing code, read `progress.md` to check current milestones, decisions, known issues, and backlog.
+- Read `progress.md` first to check active in-flight tasks, blockers, and immediate next steps.
+- Before changing business rules, database schema, or system boundaries, consult `docs/PRD.md` and `docs/ARCHITECTURE.md` (single sources of truth).
 
 ## 2. Hard Product & Architecture Constraints (Do Not Violate)
 - **Android 17 Only**: `minSdk = 37`, `targetSdk = 37`, `compileSdk = 37.1`. Do not add legacy API compatibility layers; keep layouts resizable and Edge-to-Edge compliant.
@@ -21,6 +22,10 @@
   ```
 - Local Android 17 emulator for runtime UI checks: AVD `GoodsCollecting_API37`.
 
-## 4. Progress & Git Discipline
-- After completing any feature, bugfix, or verified milestone, update `progress.md` (Milestones, Backlog, Changelog) and commit cleanly with a concise conventional commit message (`feat:`, `fix:`, `refactor:`, `docs:`, etc.).
+## 4. Progress, Docs & Git Discipline
+- Keep `progress.md` strictly as a lightweight active scratchpad (current baseline, in-progress work, immediate next items, blockers). Do NOT duplicate full PRD specs, architecture tables, or historical changelogs into `progress.md`.
+- After completing a feature, bugfix, or release:
+  - Record user-facing changes and technical debt in `docs/CHANGELOG.md` (under `[Unreleased]` or the released version);
+  - Update `docs/PRD.md` / `docs/ARCHITECTURE.md` whenever baseline features, business rules, or Room schema change;
+  - Clear finished items from `progress.md` and commit cleanly with a concise conventional commit message (`feat:`, `fix:`, `refactor:`, `docs:`, etc.).
 - Never commit build artifacts, `.gradle/`, `.kotlin/`, or `local.properties`.

@@ -18,7 +18,7 @@
 | [docs/PRD.md](docs/PRD.md) | 1.0 产品需求基线、核心流程与业务规则不变量 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 系统架构、目录结构、Room v4 Schema 与内部接口契约 |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | `v1.0.0` 正式发版日志与遗留技术债清单 |
-| [progress.md](progress.md) | 阶段性开发进度与细粒度迭代记录 |
+| [progress.md](progress.md) | 当前迭代工作台（仅记录在途任务、阻塞点与本轮待办） |
 | [AGENTS.md](AGENTS.md) | 项目工程红线与 Agent 协作约束 |
 
 ---
