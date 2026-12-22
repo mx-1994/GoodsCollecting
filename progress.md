@@ -32,7 +32,7 @@
 | 备份编解码 | Android 内置 `org.json` + `java.util.Base64`（零第三方序列化依赖），Schema v1（向后兼容且支持自定义圆形图标导出恢复） |
 | 图标与图片 | 系统 Photo Picker（免存储权限）+ `ImageDecoder` 下采样 + 自研圆形选区裁切存 `256×256` WebP + 内存 `LruCache`（零 Glide/Coil） |
 | 依赖克制 | 不引入 Hilt / Retrofit / OkHttp / Glide / Lottie / Navigation-Compose |
-| 构建优化 | Release 开启 R8 Full Mode + 资源压缩（目标体积 `≤ 5 MB`，实测 `2.84 MB`） |
+| 构建优化 | Release 开启 R8 Full Mode + 资源压缩（目标体积 `≤ 5 MB`，实测 `2.85 MB`） |
 | Android 17 适配 | 全程 Edge-to-Edge、不锁竖屏、自适应窗口列宽（`GridCells.Adaptive`）、零敏感权限 |
 
 ---
@@ -71,6 +71,14 @@
 ---
 
 ## 5. 变更日志（Changelog）
+
+### `v1.2.0` — 2026-12-22
+- **feat**：升级商品原链打开方式（`LinkRouter` + `OpenLinkChooserSheet` + `AndroidManifest` `<queries>` 声明，零额外权限）：
+  - 点击详情页「前往商品原链接」或结算页「传送原链接去下单」不再直跳默认 Chrome，改为弹出卡牌风格本机应用选择面板；
+  - 已安装的国内主流电商平台自动置顶前列（固定优先序：**淘宝 → 京东 → 拼多多 → 抖音**，若 URL 域名命中某平台则该平台自动置顶第一位并标记「匹配平台」），其后依次列出其他可处理该链接的本机应用与浏览器；
+  - 优先电商平台采用三段式唤起：**平台原生 Deep Link（`taobao://`、`openapp.jdmobile://`、`pinduoduo://`）→ 定向包名 `ACTION_VIEW` → 自动复制链接并打开对应 App（支持短链/口令直达）**；
+  - 底部提供「复制原链接」与「更多系统应用」（系统原生 `Intent.createChooser`）兜底，并在结算页同步补齐暗黑描金 Snackbar 提示宿主。
+- 验证基线：18 项 JVM 单元测试通过（新增 `LinkRouterTest` 4 项）；零编译警告；`aapt2` 验证零新增权限；Release APK **2.85 MB**。
 
 ### `v1.1.0` — 2026-12-22
 - **feat**：心愿卡创建/编辑界面（`WishEditorSheet`）新增**自定义圆形图片上传与裁切**（`CircularImageCropDialog` + `CardIconStorage` + `CropMath`）：

@@ -1,7 +1,5 @@
 package com.goodscollecting.app.ui
 
-import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,10 +50,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.goodscollecting.app.GoodsCollectingApp
 import com.goodscollecting.app.model.BackupImportMode
 import com.goodscollecting.app.model.DateUtils
+import com.goodscollecting.app.model.LinkOpenOutcome
+import com.goodscollecting.app.model.LinkRouter
 import com.goodscollecting.app.model.WishCard
 import com.goodscollecting.app.ui.components.BackupDialog
 import com.goodscollecting.app.ui.components.CardGameSnackbarHost
 import com.goodscollecting.app.ui.components.LocalCardIconStorage
+import com.goodscollecting.app.ui.components.OpenLinkChooserSheet
 import com.goodscollecting.app.ui.components.QuickSaveSheet
 import com.goodscollecting.app.ui.components.WishEditorSheet
 import com.goodscollecting.app.ui.screens.CollectionBinderScreen
@@ -106,6 +108,7 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
     var editingWish by remember { mutableStateOf<WishCard?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var pendingImportMode by remember { mutableStateOf(BackupImportMode.MERGE) }
+    var linkToOpen by remember { mutableStateOf<String?>(null) }
 
     // SAF JSON Backup Export Launcher (zero storage permission)
     val exportLauncher = rememberLauncherForActivityResult(
@@ -167,8 +170,20 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
     }
 
     val openExternalUrl: (String) -> Unit = { rawUrl ->
-        openUrlSafely(context, rawUrl) { errMsg ->
-            viewModel.postMessage(errMsg)
+        if (rawUrl.isBlank()) {
+            viewModel.postMessage("商品链接为空")
+        } else {
+            linkToOpen = rawUrl
+        }
+    }
+
+    val handleLinkOutcome: (LinkOpenOutcome) -> Unit = { outcome ->
+        when (outcome) {
+            LinkOpenOutcome.OpenedDirectly -> Unit
+            is LinkOpenOutcome.CopiedAndLaunched -> {
+                viewModel.postMessage("已复制链接并打开「${outcome.appLabel}」，App 内可直接识别")
+            }
+            is LinkOpenOutcome.Failed -> viewModel.postMessage(outcome.message)
         }
     }
 
@@ -179,14 +194,41 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
             viewModel.dismissSettlement()
             currentTab = MainDeckTab.BINDER
         }
-        SettlementScreen(
-            reward = settlement,
-            onOpenUrl = openExternalUrl,
-            onFinishToBinder = {
-                viewModel.dismissSettlement()
-                currentTab = MainDeckTab.BINDER
-            }
-        )
+        Box(modifier = Modifier.fillMaxSize()) {
+            SettlementScreen(
+                reward = settlement,
+                onOpenUrl = openExternalUrl,
+                onFinishToBinder = {
+                    viewModel.dismissSettlement()
+                    currentTab = MainDeckTab.BINDER
+                }
+            )
+            CardGameSnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+            )
+        }
+        linkToOpen?.let { url ->
+            OpenLinkChooserSheet(
+                rawUrl = url,
+                onDismiss = { linkToOpen = null },
+                onSelectApp = { option ->
+                    linkToOpen = null
+                    handleLinkOutcome(LinkRouter.openWithOption(context, url, option))
+                },
+                onSystemChooser = {
+                    linkToOpen = null
+                    handleLinkOutcome(LinkRouter.openWithSystemChooser(context, url))
+                },
+                onCopyLink = {
+                    linkToOpen = null
+                    LinkRouter.copyToClipboard(context, LinkRouter.normalizeUrl(url).ifBlank { url.trim() })
+                    viewModel.postMessage("已复制商品链接")
+                }
+            )
+        }
         return
     }
 
@@ -404,23 +446,24 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
             }
         )
     }
-}
 
-private fun openUrlSafely(context: Context, rawUrl: String, onError: (String) -> Unit) {
-    val trimmed = rawUrl.trim()
-    val normalized = if (trimmed.startsWith("http://", ignoreCase = true) ||
-        trimmed.startsWith("https://", ignoreCase = true)
-    ) {
-        trimmed
-    } else {
-        "https://$trimmed"
-    }
-    runCatching {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(normalized)).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(intent)
-    }.onFailure {
-        onError("无法打开链接，请检查链接格式或本机浏览器")
+    linkToOpen?.let { url ->
+        OpenLinkChooserSheet(
+            rawUrl = url,
+            onDismiss = { linkToOpen = null },
+            onSelectApp = { option ->
+                linkToOpen = null
+                handleLinkOutcome(LinkRouter.openWithOption(context, url, option))
+            },
+            onSystemChooser = {
+                linkToOpen = null
+                handleLinkOutcome(LinkRouter.openWithSystemChooser(context, url))
+            },
+            onCopyLink = {
+                linkToOpen = null
+                LinkRouter.copyToClipboard(context, LinkRouter.normalizeUrl(url).ifBlank { url.trim() })
+                viewModel.postMessage("已复制商品链接")
+            }
+        )
     }
 }

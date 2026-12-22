@@ -3,6 +3,28 @@
 
     <!-- Zero sensitive permissions, zero INTERNET permission: 100% offline, instant launch -->
 
+    <!-- Android 11+ package visibility for local app chooser (not a runtime permission) -->
+    <queries>
+        <!-- Priority shopping platforms -->
+        <package android:name="com.taobao.taobao" />
+        <package android:name="com.jingdong.app.mall" />
+        <package android:name="com.xunmeng.pinduoduo" />
+        <package android:name="com.ss.android.ugc.aweme" />
+        <package android:name="com.ss.android.ugc.aweme.lite" />
+
+        <!-- Discover installed browsers and apps that can open http/https product URLs -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="http" />
+        </intent>
+    </queries>
+
     <application
         android:name=".GoodsCollectingApp"
         android:allowBackup="true"
