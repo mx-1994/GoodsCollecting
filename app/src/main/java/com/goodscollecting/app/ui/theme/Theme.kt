@@ -53,6 +53,9 @@ private val CardGameColorScheme = darkColorScheme(
     surfaceContainerLow = CardGameColors.TabletopFelt,
     outline = CardGameColors.FrameHairline,
     outlineVariant = Color(0xFF252D46),
+    inverseSurface = CardGameColors.CardSurfaceElevated,
+    inverseOnSurface = CardGameColors.IvoryText,
+    inversePrimary = CardGameColors.SovereignGold,
     error = CardGameColors.CrimsonDanger,
     onError = Color(0xFF2E040E)
 )

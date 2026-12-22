@@ -34,6 +34,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +58,7 @@ import com.goodscollecting.app.model.MoneyUtils
 import com.goodscollecting.app.model.SavingEntry
 import com.goodscollecting.app.model.WishCard
 import com.goodscollecting.app.ui.components.CardChargeGauge
+import com.goodscollecting.app.ui.components.CardGameSnackbarHost
 import com.goodscollecting.app.ui.components.CostMedallion
 import com.goodscollecting.app.ui.components.EmblemMedallion
 import com.goodscollecting.app.ui.components.RarityBadge
@@ -67,6 +69,7 @@ import com.goodscollecting.app.ui.theme.CardGameColors
 fun WishDetailScreen(
     card: WishCard,
     records: List<SavingEntry>,
+    snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onQuickSaveClick: () -> Unit,
     onEditClick: () -> Unit,
@@ -81,6 +84,7 @@ fun WishDetailScreen(
 
     Scaffold(
         containerColor = CardGameColors.TabletopBg,
+        snackbarHost = { CardGameSnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {

@@ -60,16 +60,22 @@
 
 ## 4. 已知瑕疵与待办 Backlog
 
-- [ ] **Snackbar 视觉统一**：当前提示条使用 Material 3 默认亮色反白底，在暗黑牌桌上略显突兀，计划改为暗黑描金样式。
-- [ ] **消除编译期 Minor 警告**：
-  - `QuickSaveSheet.kt` / `WishEditorSheet.kt` 中 `rememberModalBottomSheetState` 的 Material3 1.5 弃用提示。
-  - `gradle.properties` 中视 AGP 升级情况处理 `compileSdk 37.1` 提示。
+- [x] **Snackbar 视觉统一**（2026-12-22）：已替换为暗黑描金样式 `CardGameSnackbarHost`，同步覆盖悬赏牌桌、藏品卡册与心愿详情页。
+- [x] **消除编译期 Minor 警告**（2026-12-22）：
+  - `QuickSaveSheet.kt` / `WishEditorSheet.kt` 已迁移至 Material3 1.5 的 `rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))`。
+  - `gradle.properties` 已补充 `android.suppressUnsupportedCompileSdk=37.1`，Debug/Release 编译零警告。
 - [ ] **正式签名配置**：当前 `release` 复用 `debug` 签名便于个人直装；如需对外分发需切换独立 Keystore。
 - [ ] **导出/导入真机文件流验证**：在真机系统文件管理器中完整跑一遍导出 `.json` → 卸载重装 → 恢复验证。
 
 ---
 
 ## 5. 变更日志（Changelog）
+
+### `v1.0.1` — 2026-12-22
+- **feat**：悬赏牌桌心愿卡（`ActiveCollectibleCard`）与藏品卡册网格卡（`BinderCollectibleCard`）右上角均新增直接删除按钮，点击弹出二次确认框后级联删除并展示提示。
+- **fix**：统一 Snackbar 为暗黑描金卡牌游戏风格（`CardGameSnackbarHost`），并补齐详情页 `WishDetailScreen` 的提示条宿主。
+- **chore**：迁移 `rememberModalBottomSheetState` 至 `rememberBottomSheetState`，消除 Material3 弃用警告与 AGP `compileSdk 37.1` 提示。
+- 验证基线：10 项 JVM 单元测试通过；零编译警告；Release APK 维持 2.78 MB；Android 17 模拟器（`GoodsCollecting_API37`）实跑验证建卡提示、牌桌/卡册删除按钮与二次确认删除全流程。
 
 ### `v1.0.0-mvp` — 2026-12-22
 - 初始化完整 Android 17 专用版 **GoodsCollecting**。

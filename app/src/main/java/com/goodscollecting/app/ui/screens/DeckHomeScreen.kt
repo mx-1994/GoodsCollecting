@@ -48,6 +48,7 @@ fun DeckHomeScreen(
     onCardClick: (Long) -> Unit,
     onQuickSaveClick: (WishCard) -> Unit,
     onSettleClick: (WishCard) -> Unit,
+    onDeleteWishClick: (WishCard) -> Unit,
     onCreateWishClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -103,7 +104,8 @@ fun DeckHomeScreen(
                     card = card,
                     onCardClick = { onCardClick(card.id) },
                     onQuickSaveClick = { onQuickSaveClick(card) },
-                    onSettleClick = { onSettleClick(card) }
+                    onSettleClick = { onSettleClick(card) },
+                    onDeleteClick = { onDeleteWishClick(card) }
                 )
             }
         }

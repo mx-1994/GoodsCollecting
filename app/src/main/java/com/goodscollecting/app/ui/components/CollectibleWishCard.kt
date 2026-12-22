@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.goodscollecting.app.model.CardEmblemIcon
 import com.goodscollecting.app.model.CardRarity
@@ -64,6 +66,7 @@ fun ActiveCollectibleCard(
     onCardClick: () -> Unit,
     onQuickSaveClick: () -> Unit,
     onSettleClick: () -> Unit,
+    onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val rarity = card.rarity
@@ -134,16 +137,25 @@ fun ActiveCollectibleCard(
             .padding(16.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // Top bar: Rarity plate + Target Cost Medallion
+            // Top bar: Rarity plate + Target Cost Medallion + Quick Delete
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                RarityBadge(rarity = rarity, isReady = card.isReadyToSettle)
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    RarityBadge(rarity = rarity, isReady = card.isReadyToSettle)
+                }
                 CostMedallion(
                     cents = card.effectiveTargetCents,
                     borderColor = rarity.borderPrimary
+                )
+                CardDeleteIconButton(
+                    contentDescription = "删除心愿卡「${card.title}」",
+                    onClick = onDeleteClick
                 )
             }
 
@@ -318,6 +330,7 @@ fun ActiveCollectibleCard(
 fun BinderCollectibleCard(
     card: WishCard,
     onClick: () -> Unit,
+    onDeleteClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val rarity = card.rarity
@@ -358,13 +371,16 @@ fun BinderCollectibleCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = rarity.code,
                     style = MaterialTheme.typography.labelSmall,
-                    color = rarity.borderHighlight
+                    color = rarity.borderHighlight,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 Surface(
                     shape = RoundedCornerShape(6.dp),
@@ -375,9 +391,17 @@ fun BinderCollectibleCard(
                         text = "已收编",
                         style = MaterialTheme.typography.labelSmall,
                         color = CardGameColors.SovereignGoldBright,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
+                CardDeleteIconButton(
+                    contentDescription = "删除藏品卡「${card.title}」",
+                    onClick = onDeleteClick,
+                    buttonSize = 26.dp,
+                    iconSize = 14.dp
+                )
             }
 
             EmblemMedallion(
@@ -463,7 +487,9 @@ fun RarityBadge(
                 text = if (isReady) "可破封 · ${rarity.labelZh}" else rarity.labelZh,
                 style = MaterialTheme.typography.labelSmall,
                 color = textColor,
-                fontWeight = FontWeight.ExtraBold
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -489,12 +515,41 @@ fun CostMedallion(
             Text(
                 text = "目标",
                 style = MaterialTheme.typography.labelSmall,
-                color = CardGameColors.MutedText
+                color = CardGameColors.MutedText,
+                maxLines = 1,
+                softWrap = false
             )
             Text(
                 text = MoneyUtils.formatCents(cents),
                 style = MaterialTheme.typography.labelLarge,
-                color = CardGameColors.SovereignGoldBright
+                color = CardGameColors.SovereignGoldBright,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+@Composable
+private fun CardDeleteIconButton(
+    contentDescription: String,
+    onClick: () -> Unit,
+    buttonSize: Dp = 30.dp,
+    iconSize: Dp = 16.dp
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = CardGameColors.CardInnerWell.copy(alpha = 0.9f),
+        border = BorderStroke(1.dp, CardGameColors.CrimsonDanger.copy(alpha = 0.45f)),
+        modifier = Modifier.size(buttonSize)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Default.Delete,
+                contentDescription = contentDescription,
+                tint = CardGameColors.CrimsonDanger.copy(alpha = 0.88f),
+                modifier = Modifier.size(iconSize)
             )
         }
     }

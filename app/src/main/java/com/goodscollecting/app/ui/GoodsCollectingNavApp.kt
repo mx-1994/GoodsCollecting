@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -29,10 +30,10 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -52,6 +53,7 @@ import com.goodscollecting.app.model.BackupImportMode
 import com.goodscollecting.app.model.DateUtils
 import com.goodscollecting.app.model.WishCard
 import com.goodscollecting.app.ui.components.BackupDialog
+import com.goodscollecting.app.ui.components.CardGameSnackbarHost
 import com.goodscollecting.app.ui.components.QuickSaveSheet
 import com.goodscollecting.app.ui.components.WishEditorSheet
 import com.goodscollecting.app.ui.screens.CollectionBinderScreen
@@ -89,6 +91,7 @@ fun GoodsCollectingNavApp(viewModel: GoodsViewModel) {
     var quickSaveTarget by remember { mutableStateOf<WishCard?>(null) }
     var showCreateWishSheet by remember { mutableStateOf(false) }
     var editingWish by remember { mutableStateOf<WishCard?>(null) }
+    var deletingWish by remember { mutableStateOf<WishCard?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var pendingImportMode by remember { mutableStateOf(BackupImportMode.MERGE) }
 
@@ -181,6 +184,7 @@ fun GoodsCollectingNavApp(viewModel: GoodsViewModel) {
         WishDetailScreen(
             card = detailCard,
             records = selectedRecords,
+            snackbarHostState = snackbarHostState,
             onBack = { viewModel.closeDetail() },
             onQuickSaveClick = { quickSaveTarget = detailCard },
             onEditClick = { editingWish = detailCard },
@@ -193,7 +197,7 @@ fun GoodsCollectingNavApp(viewModel: GoodsViewModel) {
     } else {
         Scaffold(
             containerColor = CardGameColors.TabletopBg,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            snackbarHost = { CardGameSnackbarHost(hostState = snackbarHostState) },
             topBar = {
                 TopAppBar(
                     title = {
@@ -300,6 +304,7 @@ fun GoodsCollectingNavApp(viewModel: GoodsViewModel) {
                         onCardClick = { viewModel.openDetail(it) },
                         onQuickSaveClick = { quickSaveTarget = it },
                         onSettleClick = { viewModel.settleWish(it.id) },
+                        onDeleteWishClick = { deletingWish = it },
                         onCreateWishClick = { showCreateWishSheet = true },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -309,6 +314,7 @@ fun GoodsCollectingNavApp(viewModel: GoodsViewModel) {
                         completedWishes = completedWishes,
                         topSources = topSources,
                         onCardClick = { viewModel.openDetail(it) },
+                        onDeleteWishClick = { deletingWish = it },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -368,6 +374,43 @@ fun GoodsCollectingNavApp(viewModel: GoodsViewModel) {
                     emblem = emblem
                 )
                 editingWish = null
+            }
+        )
+    }
+
+    deletingWish?.let { cardToDelete ->
+        AlertDialog(
+            onDismissRequest = { deletingWish = null },
+            containerColor = CardGameColors.CardSurface,
+            titleContentColor = CardGameColors.IvoryText,
+            textContentColor = CardGameColors.SlateText,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Text(
+                    text = if (cardToDelete.isCompleted) "删除这张藏品卡？" else "删除这张心愿卡？",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Text(
+                    text = "「${cardToDelete.title}」及其名下 ${cardToDelete.recordCount} 条蓄能记录将一并移除且不可恢复。",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteWish(cardToDelete.id)
+                        deletingWish = null
+                    }
+                ) {
+                    Text("确认删除", color = CardGameColors.CrimsonDanger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingWish = null }) {
+                    Text("取消", color = CardGameColors.SlateText)
+                }
             }
         )
     }

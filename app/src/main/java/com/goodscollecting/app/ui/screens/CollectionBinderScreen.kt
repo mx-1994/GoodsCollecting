@@ -42,6 +42,7 @@ fun CollectionBinderScreen(
     completedWishes: List<WishCard>,
     topSources: List<SourceStat>,
     onCardClick: (Long) -> Unit,
+    onDeleteWishClick: (WishCard) -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyVerticalGrid(
@@ -94,7 +95,8 @@ fun CollectionBinderScreen(
             items(items = completedWishes, key = { it.id }) { card ->
                 BinderCollectibleCard(
                     card = card,
-                    onClick = { onCardClick(card.id) }
+                    onClick = { onCardClick(card.id) },
+                    onDeleteClick = { onDeleteWishClick(card) }
                 )
             }
         }
