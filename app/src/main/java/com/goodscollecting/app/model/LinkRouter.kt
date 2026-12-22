@@ -21,7 +21,7 @@ enum class PriorityShoppingPlatform(
     TAOBAO(
         displayName = "淘宝",
         packageNames = listOf("com.taobao.taobao"),
-        hostSuffixes = listOf("taobao.com", "tmall.com", "tmall.hk", "tb.cn", "1688.com")
+        hostSuffixes = listOf("taobao.com", "tmall.com", "tmall.hk", "tb.cn")
     ),
     JD(
         displayName = "京东",
@@ -45,11 +45,17 @@ enum class PriorityShoppingPlatform(
     }
 }
 
+enum class LinkOptionCategory {
+    SHOPPING,
+    BROWSER
+}
+
 data class LinkAppOption(
     val label: String,
     val packageName: String,
     val activityName: String?,
     val icon: Drawable?,
+    val category: LinkOptionCategory = LinkOptionCategory.BROWSER,
     val priorityPlatform: PriorityShoppingPlatform? = null,
     val isHostMatch: Boolean = false
 )
@@ -61,13 +67,98 @@ sealed interface LinkOpenOutcome {
 }
 
 /**
- * Pure URL normalization, platform matching, deep-link rewriting, and local Android 17 app resolution.
+ * Pure URL normalization, platform matching, deep-link rewriting, and strict shopping/browser filtering.
  */
 object LinkRouter {
     private val URL_EXTRACT_REGEX = Regex("""[a-zA-Z][a-zA-Z0-9+.-]*://[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+""")
     private val JD_SKU_PATH_REGEX = Regex("""/(?:product/)?(\d{5,})\.html""", RegexOption.IGNORE_CASE)
     private val JD_SKU_QUERY_REGEX = Regex("""[?&]skuId=(\d{5,})""", RegexOption.IGNORE_CASE)
     private val PDD_GOODS_ID_REGEX = Regex("""[?&]goods_id=(\d{5,})""", RegexOption.IGNORE_CASE)
+
+    /**
+     * Secondary e-commerce apps allowed to appear when they can handle the URL.
+     */
+    private val SECONDARY_SHOPPING_PACKAGES = setOf(
+        "com.tmall.wireless",              // 天猫
+        "com.alibaba.wireless",            // 阿里巴巴 1688
+        "com.taobao.idlefish",             // 闲鱼
+        "com.taobao.litetao",              // 淘特
+        "com.jd.jdlite",                   // 京东极速版
+        "com.shizhuang.duapp",             // 得物
+        "com.xingin.xhs",                  // 小红书
+        "com.achievo.vipshop",             // 唯品会
+        "com.suning.mobile.ebuy",          // 苏宁易购
+        "com.smzdm.client.android",        // 什么值得买
+        "com.amazon.mShop.android.shopping", // 亚马逊
+        "com.dangdang.buy2",               // 当当
+        "com.kaola",                       // 考拉海购
+        "com.xiaomi.shop",                 // 小米商城
+        "com.vmall.client"                 // 华为商城
+    )
+
+    /**
+     * Curated well-known Android web browsers (supplementing Android's CATEGORY_APP_BROWSER).
+     */
+    private val KNOWN_BROWSER_PACKAGES = setOf(
+        "com.android.chrome",
+        "com.chrome.beta",
+        "com.chrome.dev",
+        "com.chrome.canary",
+        "com.microsoft.emmx",
+        "org.mozilla.firefox",
+        "org.mozilla.firefox_beta",
+        "org.mozilla.fenix",
+        "com.brave.browser",
+        "com.opera.browser",
+        "com.opera.mini.native",
+        "com.vivaldi.browser",
+        "com.sec.android.app.sbrowser",
+        "com.android.browser",
+        "com.mi.globalbrowser",
+        "com.heytap.browser",
+        "com.coloros.browser",
+        "com.oplus.browser",
+        "com.vivo.browser",
+        "com.huawei.browser",
+        "com.hihonor.browser",
+        "com.meizu.mzbrowsers",
+        "com.quark.browser",
+        "com.UCMobile",
+        "com.UCMobile.intl",
+        "com.tencent.mtt",
+        "mark.via",
+        "mark.via.gp",
+        "com.xbrowser.play",
+        "alook.browser",
+        "com.kiwibrowser.browser",
+        "org.cromite.cromite",
+        "org.bromite.bromite",
+        "com.duckduckgo.mobile.android",
+        "com.yandex.browser",
+        "com.qihoo.browser",
+        "com.baidu.browser.apps",
+        "sogou.mobile.explorer"
+    )
+
+    /**
+     * Explicit non-browser apps that commonly declare generic https:// VIEW filters in China.
+     */
+    private val NON_BROWSER_EXCLUDED_PACKAGES = setOf(
+        "cn.wps.moffice_eng",
+        "cn.wps.moffice_i18n",
+        "com.ss.android.article.news",     // 今日头条
+        "com.ss.android.article.lite",     // 今日头条极速版
+        "com.sina.weibo",                  // 微博
+        "com.weico.international",         // 微博轻享版
+        "com.netease.cloudmusic",          // 网易云音乐
+        "com.tencent.qqmusic",             // QQ音乐
+        "com.kugou.android",               // 酷狗音乐
+        "com.tencent.mm",                  // 微信
+        "com.tencent.mobileqq",            // QQ
+        "com.baidu.tieba",                 // 贴吧
+        "com.zhihu.android",               // 知乎
+        "tv.danmaku.bili"                  // B站
+    )
 
     /**
      * Extracts and normalizes a launchable URL from user input (handles pasted share snippets or schemeless domains).
@@ -95,6 +186,24 @@ object LinkRouter {
         }
         val host = extractHost(normalizedUrl) ?: return null
         return PriorityShoppingPlatform.entries.firstOrNull { it.matchesHost(host) }
+    }
+
+    /**
+     * Pure classification rule used to filter out non-shopping, non-browser apps (WPS, Toutiao, Weibo, music apps, etc.).
+     */
+    fun classifyResolvedPackage(
+        packageName: String,
+        appBrowserPackages: Set<String>
+    ): LinkOptionCategory? {
+        if (packageName in NON_BROWSER_EXCLUDED_PACKAGES) return null
+        if (packageName in SECONDARY_SHOPPING_PACKAGES) return LinkOptionCategory.SHOPPING
+
+        val pkgLower = packageName.lowercase()
+        val isBrowser = packageName in appBrowserPackages ||
+            packageName in KNOWN_BROWSER_PACKAGES ||
+            pkgLower.contains("browser") ||
+            pkgLower.endsWith(".chrome")
+        return if (isBrowser) LinkOptionCategory.BROWSER else null
     }
 
     /**
@@ -142,10 +251,10 @@ object LinkRouter {
     }
 
     /**
-     * Resolves all locally installed target apps for a URL, ordering:
+     * Resolves ONLY shopping platforms and real web browsers installed on the device:
      * 1) Installed priority shopping platforms (matching host first, then Taobao -> JD -> PDD -> Douyin)
-     * 2) Other non-browser apps that explicitly handle this URL
-     * 3) Installed web browsers (Chrome, Edge, Via, Quark, etc.)
+     * 2) Secondary e-commerce platforms that can handle this URL (e.g. 1688, Tmall, Xianyu)
+     * 3) Real installed web browsers (verified via CATEGORY_APP_BROWSER / browser allowlist)
      */
     fun queryAppOptions(context: Context, rawUrl: String): List<LinkAppOption> {
         val normalized = normalizeUrl(rawUrl)
@@ -180,6 +289,7 @@ object LinkRouter {
                     packageName = installedPkg,
                     activityName = null,
                     icon = icon,
+                    category = LinkOptionCategory.SHOPPING,
                     priorityPlatform = platform,
                     isHostMatch = platform == matchedPlatform
                 )
@@ -187,11 +297,11 @@ object LinkRouter {
             includedPackages.add(installedPkg)
         }
 
-        // 2. Discover all installed apps capable of handling ACTION_VIEW for this URL
+        // 2. Discover genuine browsers via Android's official CATEGORY_APP_BROWSER + URL handlers
+        val appBrowserPackages = queryOfficialAppBrowserPackages(pm)
         val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(normalized)).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
         }
-        val genericBrowserPackages = queryBrowserPackages(pm)
         val resolvedHandlers = runCatching {
             pm.queryIntentActivities(
                 viewIntent,
@@ -199,7 +309,7 @@ object LinkRouter {
             )
         }.getOrDefault(emptyList())
 
-        val nativeHandlers = mutableListOf<LinkAppOption>()
+        val secondaryShopping = mutableListOf<LinkAppOption>()
         val browserHandlers = mutableListOf<LinkAppOption>()
 
         for (info in resolvedHandlers) {
@@ -208,18 +318,18 @@ object LinkRouter {
             val pkg = act.packageName ?: continue
             if (!includedPackages.add(pkg)) continue
 
-            val option = info.toLinkAppOption(pm)
-            if (pkg in genericBrowserPackages) {
-                browserHandlers.add(option)
-            } else {
-                nativeHandlers.add(option)
+            val category = classifyResolvedPackage(pkg, appBrowserPackages) ?: continue
+            val option = info.toLinkAppOption(pm, category)
+            when (category) {
+                LinkOptionCategory.SHOPPING -> secondaryShopping.add(option)
+                LinkOptionCategory.BROWSER -> browserHandlers.add(option)
             }
         }
 
-        nativeHandlers.sortBy { it.label.lowercase() }
+        secondaryShopping.sortBy { it.label.lowercase() }
         browserHandlers.sortBy { it.label.lowercase() }
 
-        return priorityOptions + nativeHandlers + browserHandlers
+        return priorityOptions + secondaryShopping + browserHandlers
     }
 
     fun openWithOption(context: Context, rawUrl: String, option: LinkAppOption): LinkOpenOutcome {
@@ -228,7 +338,6 @@ object LinkRouter {
 
         val pm = context.packageManager
 
-        // Priority e-commerce app: try platform deep-link -> targeted ACTION_VIEW -> copy link + launch app
         val platform = option.priorityPlatform
         if (platform != null) {
             val deepLink = buildPlatformDeepLink(platform, normalized)
@@ -250,7 +359,6 @@ object LinkRouter {
                 return LinkOpenOutcome.OpenedDirectly
             }
 
-            // Fallback: copy link to clipboard & open the shopping app so it recognizes the product link
             val launchIntent = pm.getLaunchIntentForPackage(option.packageName)?.apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -263,7 +371,6 @@ object LinkRouter {
             return LinkOpenOutcome.Failed("无法唤起「${option.label}」，请检查应用状态")
         }
 
-        // Standard app / browser handler resolved via queryIntentActivities
         val directIntent = Intent(Intent.ACTION_VIEW, Uri.parse(normalized)).apply {
             if (!option.activityName.isNullOrBlank()) {
                 setClassName(option.packageName, option.activityName)
@@ -304,13 +411,13 @@ object LinkRouter {
         true
     }.getOrDefault(false)
 
-    private fun queryBrowserPackages(pm: PackageManager): Set<String> {
-        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com")).apply {
-            addCategory(Intent.CATEGORY_BROWSABLE)
+    private fun queryOfficialAppBrowserPackages(pm: PackageManager): Set<String> {
+        val browserIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_APP_BROWSER)
         }
         return runCatching {
             pm.queryIntentActivities(
-                probe,
+                browserIntent,
                 PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_ALL.toLong())
             ).mapNotNull { it.activityInfo?.packageName }.toSet()
         }.getOrDefault(emptySet())
@@ -325,11 +432,15 @@ object LinkRouter {
         true
     }.getOrDefault(false)
 
-    private fun ResolveInfo.toLinkAppOption(pm: PackageManager): LinkAppOption = LinkAppOption(
+    private fun ResolveInfo.toLinkAppOption(
+        pm: PackageManager,
+        category: LinkOptionCategory
+    ): LinkAppOption = LinkAppOption(
         label = runCatching { loadLabel(pm).toString() }.getOrDefault(activityInfo.packageName),
         packageName = activityInfo.packageName,
         activityName = activityInfo.name,
         icon = runCatching { loadIcon(pm) }.getOrNull(),
+        category = category,
         priorityPlatform = null,
         isHostMatch = false
     )

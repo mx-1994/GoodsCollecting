@@ -1,5 +1,6 @@
 package com.goodscollecting.app
 
+import com.goodscollecting.app.model.LinkOptionCategory
 import com.goodscollecting.app.model.LinkRouter
 import com.goodscollecting.app.model.PriorityShoppingPlatform
 import org.junit.Assert.assertEquals
@@ -99,5 +100,45 @@ class LinkRouterTest {
             ),
             PriorityShoppingPlatform.entries
         )
+    }
+
+    @Test
+    fun classifyResolvedPackage_keepsOnlyShoppingAndRealBrowsers() {
+        val officialBrowsers = setOf("com.android.chrome", "com.heytap.browser")
+
+        // Real browsers -> BROWSER
+        assertEquals(
+            LinkOptionCategory.BROWSER,
+            LinkRouter.classifyResolvedPackage("com.android.chrome", officialBrowsers)
+        )
+        assertEquals(
+            LinkOptionCategory.BROWSER,
+            LinkRouter.classifyResolvedPackage("com.heytap.browser", officialBrowsers)
+        )
+        assertEquals(
+            LinkOptionCategory.BROWSER,
+            LinkRouter.classifyResolvedPackage("mark.via", emptySet())
+        )
+        assertEquals(
+            LinkOptionCategory.BROWSER,
+            LinkRouter.classifyResolvedPackage("com.quark.browser", emptySet())
+        )
+
+        // Secondary shopping apps -> SHOPPING
+        assertEquals(
+            LinkOptionCategory.SHOPPING,
+            LinkRouter.classifyResolvedPackage("com.alibaba.wireless", officialBrowsers)
+        )
+        assertEquals(
+            LinkOptionCategory.SHOPPING,
+            LinkRouter.classifyResolvedPackage("com.taobao.idlefish", officialBrowsers)
+        )
+
+        // Non-shopping / non-browser apps (WPS, Toutiao, Weibo, NetEase Music, etc.) -> filtered out (null)
+        assertNull(LinkRouter.classifyResolvedPackage("cn.wps.moffice_eng", officialBrowsers))
+        assertNull(LinkRouter.classifyResolvedPackage("com.ss.android.article.news", officialBrowsers))
+        assertNull(LinkRouter.classifyResolvedPackage("com.sina.weibo", officialBrowsers))
+        assertNull(LinkRouter.classifyResolvedPackage("com.netease.cloudmusic", officialBrowsers))
+        assertNull(LinkRouter.classifyResolvedPackage("com.random.unrelated.app", officialBrowsers))
     }
 }

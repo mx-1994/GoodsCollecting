@@ -12,6 +12,12 @@
         <package android:name="com.ss.android.ugc.aweme" />
         <package android:name="com.ss.android.ugc.aweme.lite" />
 
+        <!-- Discover installed real browsers via standard APP_BROWSER category -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.APP_BROWSER" />
+        </intent>
+
         <!-- Discover installed browsers and apps that can open http/https product URLs -->
         <intent>
             <action android:name="android.intent.action.VIEW" />
