@@ -1,0 +1,77 @@
+# GoodsCollecting — 项目需求与开发进度
+
+> 单一事实来源：记录核心需求、已拍板边界、架构约束、阶段进度、验证指标与待办事项。每次功能迭代或发版均同步更新本文件并提交 Git。
+
+---
+
+## 1. 产品定位与核心需求
+
+**GoodsCollecting** 是一款面向个人自用的轻量化、高性能 Android 原生攒钱激励应用：为心仪商品铸造“心愿卡”，每次忍住冲动消费后将省下的金额蓄入卡牌，攒满后触发卡片游戏风格的破封结算奖励并收入藏品卡册。
+
+### 已拍板需求边界（2026-12-22）
+1. **平台与版本**：仅支持 Android 17（`minSdk = 37`, `targetSdk = 37`, `compileSdk = 37.1`），不背负老版本兼容开销。
+2. **纯离线 & 数据防丢**：不申请 `INTERNET` 或存储权限；提供基于系统 SAF 的本地 JSON 导出与导入（支持**合并导入**与**覆盖恢复**，带完整 schema 校验与事务写入）。
+3. **极简蓄能闭环**：
+   - 不做一键预设、不做桌面小组件。
+   - 蓄能记账仅需输入：**省下金额（精确到分）** + **省钱来源** + **记录日期（仅年月日 `YYYY-MM-DD`，无时分秒）**。
+   - 支持保存商品链接并在结算/详情页一键跳转下单；支持接收系统“分享”文本本地正则预填 URL/价格。
+   - 支持单条流水撤销、超额省钱计入战利品、已收编卡片误操作撤销。
+4. **视觉与交互风格**：**卡片游戏风格（Obsidian Tabletop + Collectible Cards）**
+   - 按目标金额自动分级稀有度边框：铜纹普通（`< ¥100`）、秘蓝稀有（`¥100–499.99`）、紫晶史诗（`¥500–1999.99`）、鎏金传说（`≥ ¥2000`）。
+   - 8 款纯 `Canvas` 矢量纹章、分段蓄能槽、3D 翻卡 + 放射光芒/粒子星火 + 流光扫面破封结算页、自适应列数藏品卡册与自律战绩榜。
+
+---
+
+## 2. 技术架构与性能红线
+
+| 维度 | 选型 / 约束 |
+| :--- | :--- |
+| 构建工具链 | Gradle `9.4.1` · AGP `9.2.1`（内置 Kotlin `2.2.10`）· KSP `2.3.4` · JDK 21 |
+| UI 与状态 | Jetpack Compose BOM `2026.12.00` · Material 3 · 单 Activity + UDF (`ViewModel` + `StateFlow`) + 手写轻量状态路由 |
+| 数据存储 | Room `2.8.5` (SQLite) · 2 张表（`wish_item`、`saving_record`）· 金额统一 `Long` 整数分 · 已攒总额 SQL `SUM` 实时聚合 |
+| 备份编解码 | Android 内置 `org.json`（零第三方序列化依赖），Schema v1 |
+| 依赖克制 | 不引入 Hilt / Retrofit / OkHttp / Glide / Lottie / Navigation-Compose |
+| 构建优化 | Release 开启 R8 Full Mode + 资源压缩（目标体积 `≤ 5 MB`，实测 `2.78 MB`） |
+| Android 17 适配 | 全程 Edge-to-Edge、不锁竖屏、自适应窗口列宽（`GridCells.Adaptive`）、零敏感权限 |
+
+---
+
+## 3. 阶段进度（Milestones）
+
+- [x] **M0 · 需求收敛与方案设计**（2026-12-22）
+  - 明确 4 项核心取舍：仅 Android 17、JSON 防丢备份、无预设分精度年月日闭环、卡片游戏风格。
+- [x] **M1 · 工具链与工程初始化**（2026-12-22）
+  - 安装 `platforms;android-37.0`、`platforms;android-37.1`、`build-tools;37.0.0`，搭建 Gradle 9.4.1 + AGP 9.2.1 项目骨架并配置国内镜像加速。
+- [x] **M2 · 数据层与领域工具**（2026-12-22）
+  - 完成 `MoneyUtils`、`DateUtils`、`ShareParser`、`CardRarity`、`CardEmblem`、Room 实体/DAO/仓库与 `BackupCodec`。
+- [x] **M3 · 卡片游戏 UI 与交互闭环**（2026-12-22）
+  - 完成悬赏牌桌（`DeckHomeScreen`）、心愿详情与流水（`WishDetailScreen`）、破封结算奖励（`SettlementScreen`）、藏品卡册与排行（`CollectionBinderScreen`）、建卡/记账抽屉及备份弹窗。
+- [x] **M4 · 单元测试与 Release 打包**（2026-12-22）
+  - 单元测试 **10 / 10 通过**（`MoneyUtilsTest`、`DateUtilsTest`、`BackupCodecTest`、`ShareParserTest`）。
+  - Release APK 实测 **2.78 MB**（`aapt2` 验证 `minSdk=37`, `targetSdk=37`，无 `INTERNET` 与存储权限）。
+- [x] **M5 · Android 17 模拟器端到端实跑**（2026-12-22）
+  - 创建并启动 `GoodsCollecting_API37`（`SDK=37 / Release=17`），实测建卡 → 两次分精度蓄能（`¥20.50 + ¥35.00`）→ 满额鎏金态 → 3D 翻卡结算奖励 → 藏品卡册与战绩榜 → 备份弹窗，全程零崩溃。
+- [x] **M6 · 版本控制接入**（2026-12-22）
+  - 初始化 Git 仓库（`main` 分支）并建立 `progress.md` 规范追踪。
+- [ ] **M7 · 真机安装验收与细节打磨**
+  - 在目标 Android 17 真机安装实测，根据实机手感收口视觉与交互微调。
+
+---
+
+## 4. 已知瑕疵与待办 Backlog
+
+- [ ] **Snackbar 视觉统一**：当前提示条使用 Material 3 默认亮色反白底，在暗黑牌桌上略显突兀，计划改为暗黑描金样式。
+- [ ] **消除编译期 Minor 警告**：
+  - `QuickSaveSheet.kt` / `WishEditorSheet.kt` 中 `rememberModalBottomSheetState` 的 Material3 1.5 弃用提示。
+  - `gradle.properties` 中视 AGP 升级情况处理 `compileSdk 37.1` 提示。
+- [ ] **正式签名配置**：当前 `release` 复用 `debug` 签名便于个人直装；如需对外分发需切换独立 Keystore。
+- [ ] **导出/导入真机文件流验证**：在真机系统文件管理器中完整跑一遍导出 `.json` → 卸载重装 → 恢复验证。
+
+---
+
+## 5. 变更日志（Changelog）
+
+### `v1.0.0-mvp` — 2026-12-22
+- 初始化完整 Android 17 专用版 **GoodsCollecting**。
+- 交付核心闭环：铸造心愿卡、分精度年月日蓄能记账、流水撤销、3D 翻卡破封结算奖励、藏品卡册与 Top 省钱来源统计、SAF 本地 JSON 导出/合并/覆盖恢复、系统分享接链。
+- 验证基线：10 项 JVM 单元测试通过；Release APK 体积 2.78 MB；Android 17 模拟器端到端实跑通过。

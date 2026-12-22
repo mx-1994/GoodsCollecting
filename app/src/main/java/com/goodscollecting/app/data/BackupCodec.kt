@@ -1,0 +1,168 @@
+package com.goodscollecting.app.data
+
+import com.goodscollecting.app.model.CardEmblem
+import com.goodscollecting.app.model.CardRarity
+import com.goodscollecting.app.model.DateUtils
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class ParsedBackup(
+    val exportedDate: String,
+    val entries: List<Pair<WishEntity, List<SavingRecordEntity>>>
+) {
+    val wishCount: Int get() = entries.size
+    val recordCount: Int get() = entries.sumOf { it.second.size }
+}
+
+/**
+ * Lightweight, zero-external-dependency JSON serializer/validator for backup & restore.
+ */
+object BackupCodec {
+    private const val APP_ID = "GoodsCollecting"
+    const val SCHEMA_VERSION = 1
+
+    fun encode(
+        wishes: List<WishEntity>,
+        records: List<SavingRecordEntity>,
+        exportedDate: String = DateUtils.todayIso()
+    ): String {
+        val recordsByWish = records.groupBy { it.wishId }
+        val wishesArray = JSONArray()
+
+        for (wish in wishes) {
+            val wishObj = JSONObject().apply {
+                put("title", wish.title)
+                put("url", wish.url ?: JSONObject.NULL)
+                put("targetCents", wish.targetCents)
+                put("emblemId", wish.emblemId)
+                put("status", wish.status)
+                put("createdDate", wish.createdDate)
+                put("completedDate", wish.completedDate ?: JSONObject.NULL)
+                put("completedTargetCents", wish.completedTargetCents ?: JSONObject.NULL)
+                put("completedSavedCents", wish.completedSavedCents ?: JSONObject.NULL)
+
+                val recArray = JSONArray()
+                for (rec in recordsByWish[wish.id].orEmpty()) {
+                    recArray.put(
+                        JSONObject().apply {
+                            put("source", rec.source)
+                            put("amountCents", rec.amountCents)
+                            put("recordDate", rec.recordDate)
+                        }
+                    )
+                }
+                put("records", recArray)
+            }
+            wishesArray.put(wishObj)
+        }
+
+        val root = JSONObject().apply {
+            put("app", APP_ID)
+            put("schemaVersion", SCHEMA_VERSION)
+            put("exportedDate", exportedDate)
+            put("wishes", wishesArray)
+        }
+        return root.toString(2)
+    }
+
+    fun decode(jsonText: String): Result<ParsedBackup> = runCatching {
+        val root = JSONObject(jsonText)
+        val version = root.optInt("schemaVersion", -1)
+        require(version == SCHEMA_VERSION) {
+            "不支持的备份版本（schemaVersion=$version），请使用 GoodsCollecting 导出的 JSON 文件"
+        }
+
+        val appName = root.optString("app", "")
+        require(appName == APP_ID) {
+            "文件标识不匹配，非 GoodsCollecting 备份文件"
+        }
+
+        val exportedDate = root.optString("exportedDate", DateUtils.todayIso())
+        val wishesArray = root.optJSONArray("wishes")
+            ?: throw IllegalArgumentException("备份缺少 wishes 数据列表")
+
+        val result = ArrayList<Pair<WishEntity, List<SavingRecordEntity>>>(wishesArray.length())
+
+        for (i in 0 until wishesArray.length()) {
+            val w = wishesArray.optJSONObject(i)
+                ?: throw IllegalArgumentException("第 ${i + 1} 条心愿格式错误")
+
+            val title = w.optString("title", "").trim()
+            require(title.isNotEmpty()) { "第 ${i + 1} 条心愿名称为空" }
+
+            val targetCents = w.optLong("targetCents", -1L)
+            require(targetCents > 0L) { "心愿「$title」目标金额非法" }
+
+            val status = w.optInt("status", WishEntity.STATUS_ACTIVE)
+            require(status == WishEntity.STATUS_ACTIVE || status == WishEntity.STATUS_COMPLETED) {
+                "心愿「$title」状态值非法"
+            }
+
+            val createdDate = w.optString("createdDate", "")
+            require(DateUtils.isValidIsoDate(createdDate)) {
+                "心愿「$title」创建日期非法（需为 YYYY-MM-DD）"
+            }
+
+            val completedDate = if (w.isNull("completedDate")) null else w.optString("completedDate", "").ifBlank { null }
+            if (completedDate != null) {
+                require(DateUtils.isValidIsoDate(completedDate)) {
+                    "心愿「$title」达成日期非法（需为 YYYY-MM-DD）"
+                }
+            }
+
+            val url = if (w.isNull("url")) null else w.optString("url", "").trim().ifBlank { null }
+            val emblemId = CardEmblem.fromId(w.optString("emblemId", CardEmblem.CROWN.id)).id
+            val completedTarget = if (w.isNull("completedTargetCents")) null else w.optLong("completedTargetCents")
+            val completedSaved = if (w.isNull("completedSavedCents")) null else w.optLong("completedSavedCents")
+
+            val recArray = w.optJSONArray("records") ?: JSONArray()
+            val recList = ArrayList<SavingRecordEntity>(recArray.length())
+            for (j in 0 until recArray.length()) {
+                val r = recArray.optJSONObject(j)
+                    ?: throw IllegalArgumentException("心愿「$title」第 ${j + 1} 条流水格式错误")
+                val source = r.optString("source", "").trim()
+                require(source.isNotEmpty()) { "心愿「$title」第 ${j + 1} 条流水来源为空" }
+
+                val amountCents = r.optLong("amountCents", -1L)
+                require(amountCents > 0L) { "心愿「$title」第 ${j + 1} 条流水金额非法" }
+
+                val recordDate = r.optString("recordDate", "")
+                require(DateUtils.isValidIsoDate(recordDate)) {
+                    "心愿「$title」第 ${j + 1} 条流水日期非法（需为 YYYY-MM-DD）"
+                }
+
+                recList.add(
+                    SavingRecordEntity(
+                        wishId = 0L,
+                        source = source,
+                        amountCents = amountCents,
+                        recordDate = recordDate
+                    )
+                )
+            }
+
+            val wishEntity = WishEntity(
+                title = title,
+                url = url,
+                targetCents = targetCents,
+                emblemId = emblemId,
+                status = status,
+                createdDate = createdDate,
+                completedDate = if (status == WishEntity.STATUS_COMPLETED) completedDate ?: DateUtils.todayIso() else null,
+                completedTargetCents = if (status == WishEntity.STATUS_COMPLETED) completedTarget ?: targetCents else null,
+                completedSavedCents = if (status == WishEntity.STATUS_COMPLETED) {
+                    completedSaved ?: recList.sumOf { it.amountCents }
+                } else null
+            )
+            result.add(wishEntity to recList)
+        }
+
+        // Verify rarity computation works cleanly for all targets
+        result.forEach { (w, _) -> CardRarity.fromTargetCents(w.targetCents) }
+
+        ParsedBackup(
+            exportedDate = exportedDate,
+            entries = result
+        )
+    }
+}
