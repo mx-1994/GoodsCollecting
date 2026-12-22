@@ -398,23 +398,11 @@ private fun PrizePoolVaultCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = CardGameColors.SlateText
                         )
-                        Row(
-                            verticalAlignment = Alignment.Bottom,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "$disciplinePoints 点",
-                                style = MaterialTheme.typography.titleLarge,
-                                color = DisciplineVioletBright
-                            )
-                            Text(
-                                text = "1:1 可兑 ${MoneyUtils.formatCents(DisciplineRules.pointsToCents(disciplinePoints))}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CardGameColors.SovereignGold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = "$disciplinePoints 点",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = DisciplineVioletBright
+                        )
                     }
 
                     Button(
@@ -440,9 +428,10 @@ private fun PrizePoolVaultCard(
             }
 
             Text(
-                text = "钱可以靠一笔笔克制省出来，也可以通过自律行为奖励；删除心愿卡与转移溢出的蓄能也会自动汇入奖池。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = CardGameColors.SlateText
+                text = "删除心愿卡与转移溢出的蓄能会自动汇入奖池",
+                style = MaterialTheme.typography.labelSmall,
+                color = CardGameColors.SlateText,
+                modifier = Modifier.padding(horizontal = 2.dp)
             )
 
             Row(
