@@ -64,6 +64,8 @@ import kotlinx.coroutines.withContext
 fun WishEditorSheet(
     editingCard: WishCard? = null,
     sharedDraft: SharedWishDraft? = null,
+    transferBannerText: String? = null,
+    confirmButtonLabel: String? = null,
     onDismiss: () -> Unit,
     onSave: (
         title: String,
@@ -169,6 +171,22 @@ fun WishEditorSheet(
                     color = CardGameColors.IvoryText
                 )
                 RarityBadge(rarity = previewRarity)
+            }
+
+            if (!transferBannerText.isNullOrBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = CardGameColors.EmeraldEnergy.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, CardGameColors.EmeraldEnergy.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = transferBannerText,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = CardGameColors.EmeraldEnergy,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
             }
 
             OutlinedTextField(
@@ -396,7 +414,7 @@ fun WishEditorSheet(
                     .height(50.dp)
             ) {
                 Text(
-                    text = if (editingCard == null) "铸造并加入牌桌" else "保存修改",
+                    text = confirmButtonLabel ?: if (editingCard == null) "铸造并加入牌桌" else "保存修改",
                     style = MaterialTheme.typography.titleMedium
                 )
             }

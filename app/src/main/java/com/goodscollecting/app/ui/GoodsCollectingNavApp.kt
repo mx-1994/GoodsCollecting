@@ -52,12 +52,15 @@ import com.goodscollecting.app.model.BackupImportMode
 import com.goodscollecting.app.model.DateUtils
 import com.goodscollecting.app.model.LinkOpenOutcome
 import com.goodscollecting.app.model.LinkRouter
+import com.goodscollecting.app.model.MoneyUtils
+import com.goodscollecting.app.model.TransferPlanner
 import com.goodscollecting.app.model.WishCard
 import com.goodscollecting.app.ui.components.BackupDialog
 import com.goodscollecting.app.ui.components.CardGameSnackbarHost
 import com.goodscollecting.app.ui.components.LocalCardIconStorage
 import com.goodscollecting.app.ui.components.OpenLinkChooserSheet
 import com.goodscollecting.app.ui.components.QuickSaveSheet
+import com.goodscollecting.app.ui.components.TransferSavingsSheet
 import com.goodscollecting.app.ui.components.WishEditorSheet
 import com.goodscollecting.app.ui.screens.CollectionBinderScreen
 import com.goodscollecting.app.ui.screens.DeckHomeScreen
@@ -72,6 +75,14 @@ private enum class MainDeckTab {
     DECK,
     BINDER
 }
+
+private data class PendingCreateWithTransfer(
+    val fromWishId: Long,
+    val fromWishTitle: String,
+    val recordIds: List<Long>,
+    val movedAmountCents: Long,
+    val deleteSourceIfEmpty: Boolean
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,6 +117,8 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
     var quickSaveTarget by remember { mutableStateOf<WishCard?>(null) }
     var showCreateWishSheet by remember { mutableStateOf(false) }
     var editingWish by remember { mutableStateOf<WishCard?>(null) }
+    var transferSourceWish by remember { mutableStateOf<WishCard?>(null) }
+    var pendingCreateTransfer by remember { mutableStateOf<PendingCreateWithTransfer?>(null) }
     var showBackupDialog by remember { mutableStateOf(false) }
     var pendingImportMode by remember { mutableStateOf(BackupImportMode.MERGE) }
     var linkToOpen by remember { mutableStateOf<String?>(null) }
@@ -241,6 +254,7 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
             snackbarHostState = snackbarHostState,
             onBack = { viewModel.closeDetail() },
             onQuickSaveClick = { quickSaveTarget = detailCard },
+            onTransferSavingsClick = { transferSourceWish = detailCard },
             onEditClick = { editingWish = detailCard },
             onDeleteWishConfirmed = { viewModel.deleteWish(detailCard.id) },
             onDeleteRecord = { entry -> viewModel.deleteSaving(entry.id) },
@@ -428,6 +442,60 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
                     iconImagePath = iconImagePath
                 )
                 editingWish = null
+            }
+        )
+    }
+
+    transferSourceWish?.let { source ->
+        val candidates = remember(activeWishes, source.id) {
+            activeWishes.filter { TransferPlanner.isValidTransferTarget(source.id, it) }
+        }
+        TransferSavingsSheet(
+            sourceCard = source,
+            sourceRecords = selectedRecords,
+            candidateTargets = candidates,
+            onDismiss = { transferSourceWish = null },
+            onTransferToExisting = { toWishId, recordIds, deleteSourceIfEmpty ->
+                transferSourceWish = null
+                viewModel.transferSavingsToExistingWish(
+                    fromWishId = source.id,
+                    toWishId = toWishId,
+                    recordIds = recordIds,
+                    deleteSourceIfEmpty = deleteSourceIfEmpty
+                )
+            },
+            onProceedToCreateNew = { recordIds, movedAmountCents, deleteSourceIfEmpty ->
+                transferSourceWish = null
+                pendingCreateTransfer = PendingCreateWithTransfer(
+                    fromWishId = source.id,
+                    fromWishTitle = source.title,
+                    recordIds = recordIds,
+                    movedAmountCents = movedAmountCents,
+                    deleteSourceIfEmpty = deleteSourceIfEmpty
+                )
+            }
+        )
+    }
+
+    pendingCreateTransfer?.let { pending ->
+        WishEditorSheet(
+            editingCard = null,
+            transferBannerText = "铸造完成后将自动承接「${pending.fromWishTitle}」的 ${pending.recordIds.size} 笔记录（${MoneyUtils.formatCents(pending.movedAmountCents)}）",
+            confirmButtonLabel = "铸造并承接 ${MoneyUtils.formatCents(pending.movedAmountCents)}",
+            onDismiss = { pendingCreateTransfer = null },
+            onSave = { title, url, targetCents, emblem, iconImagePath, createdDate ->
+                pendingCreateTransfer = null
+                viewModel.createWishAndTransferSavings(
+                    fromWishId = pending.fromWishId,
+                    recordIds = pending.recordIds,
+                    deleteSourceIfEmpty = pending.deleteSourceIfEmpty,
+                    title = title,
+                    url = url,
+                    targetCents = targetCents,
+                    emblem = emblem,
+                    iconImagePath = iconImagePath,
+                    createdDate = createdDate
+                )
             }
         )
     }

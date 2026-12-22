@@ -8,6 +8,7 @@ import com.goodscollecting.app.model.BackupImportMode
 import com.goodscollecting.app.model.BackupResult
 import com.goodscollecting.app.model.CardEmblem
 import com.goodscollecting.app.model.GlobalSummary
+import com.goodscollecting.app.model.MoneyUtils
 import com.goodscollecting.app.model.SavingEntry
 import com.goodscollecting.app.model.SettlementReward
 import com.goodscollecting.app.model.SharedWishDraft
@@ -159,6 +160,76 @@ class GoodsViewModel(
         viewModelScope.launch {
             repository.deleteSaving(recordId)
             _messages.tryEmit("已撤销该笔蓄能记录")
+        }
+    }
+
+    fun transferSavingsToExistingWish(
+        fromWishId: Long,
+        toWishId: Long,
+        recordIds: List<Long>,
+        deleteSourceIfEmpty: Boolean
+    ) {
+        viewModelScope.launch {
+            repository.transferSavingsToExistingWish(
+                fromWishId = fromWishId,
+                toWishId = toWishId,
+                recordIds = recordIds,
+                deleteSourceIfEmpty = deleteSourceIfEmpty
+            ).fold(
+                onSuccess = { res ->
+                    _selectedWishId.value = res.toWishId
+                    val amountText = MoneyUtils.formatCents(res.movedAmountCents)
+                    val suffix = when {
+                        res.targetReadyToSettle -> "，能量已满可破封结算！"
+                        res.sourceDeleted -> "，原心愿卡已移除"
+                        else -> ""
+                    }
+                    _messages.tryEmit(
+                        "已转移 ${res.movedRecordCount} 笔记录（$amountText）至「${res.toTitle}」$suffix"
+                    )
+                },
+                onFailure = { err ->
+                    _messages.tryEmit("转移失败：${err.message ?: "未知错误"}")
+                }
+            )
+        }
+    }
+
+    fun createWishAndTransferSavings(
+        fromWishId: Long,
+        recordIds: List<Long>,
+        deleteSourceIfEmpty: Boolean,
+        title: String,
+        url: String?,
+        targetCents: Long,
+        emblem: CardEmblem,
+        iconImagePath: String?,
+        createdDate: String
+    ) {
+        viewModelScope.launch {
+            repository.createWishAndTransferSavings(
+                fromWishId = fromWishId,
+                recordIds = recordIds,
+                deleteSourceIfEmpty = deleteSourceIfEmpty,
+                title = title,
+                url = url,
+                targetCents = targetCents,
+                emblem = emblem,
+                iconImagePath = iconImagePath,
+                createdDate = createdDate
+            ).fold(
+                onSuccess = { res ->
+                    _selectedWishId.value = res.toWishId
+                    val amountText = MoneyUtils.formatCents(res.movedAmountCents)
+                    val suffix = if (res.targetReadyToSettle) "，已满额可破封结算！" else ""
+                    _messages.tryEmit(
+                        "已铸造「${res.toTitle}」并转入 ${res.movedRecordCount} 笔记录（$amountText）$suffix"
+                    )
+                },
+                onFailure = { err ->
+                    _messages.tryEmit("转移失败：${err.message ?: "未知错误"}")
+                }
+            )
         }
     }
 

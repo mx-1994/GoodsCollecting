@@ -71,6 +71,7 @@ fun WishDetailScreen(
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onQuickSaveClick: () -> Unit,
+    onTransferSavingsClick: () -> Unit,
     onEditClick: () -> Unit,
     onDeleteWishConfirmed: () -> Unit,
     onDeleteRecord: (SavingEntry) -> Unit,
@@ -150,8 +151,10 @@ fun WishDetailScreen(
                 item {
                     HeroDetailCard(
                         card = card,
+                        hasRecords = records.isNotEmpty(),
                         onOpenUrl = onOpenUrl,
                         onQuickSaveClick = onQuickSaveClick,
+                        onTransferSavingsClick = onTransferSavingsClick,
                         onSettleClick = onSettleClick
                     )
                 }
@@ -207,21 +210,42 @@ fun WishDetailScreen(
     }
 
     if (showDeleteWishDialog) {
+        val canRescueTransfer = !card.isCompleted && records.isNotEmpty()
         AlertDialog(
             onDismissRequest = { showDeleteWishDialog = false },
             containerColor = CardGameColors.CardSurface,
             titleContentColor = CardGameColors.IvoryText,
             textContentColor = CardGameColors.SlateText,
             title = { Text("删除这张心愿卡？") },
-            text = { Text("「${card.title}」及其名下 ${records.size} 条蓄能记录将一并移除且不可恢复。") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDeleteWishDialog = false
-                        onDeleteWishConfirmed()
+            text = {
+                Text(
+                    text = if (canRescueTransfer) {
+                        "「${card.title}」名下还有 ${records.size} 条蓄能记录（合计 ${MoneyUtils.formatCents(card.effectiveSavedCents)}）。直接删除会一并清空，也可以先将金额和记录转到新的心愿卡。"
+                    } else {
+                        "「${card.title}」及其名下 ${records.size} 条蓄能记录将一并移除且不可恢复。"
                     }
-                ) {
-                    Text("确认删除", color = CardGameColors.CrimsonDanger)
+                )
+            },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (canRescueTransfer) {
+                        TextButton(
+                            onClick = {
+                                showDeleteWishDialog = false
+                                onTransferSavingsClick()
+                            }
+                        ) {
+                            Text("先转移蓄能", color = CardGameColors.SovereignGoldBright)
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            showDeleteWishDialog = false
+                            onDeleteWishConfirmed()
+                        }
+                    ) {
+                        Text(if (canRescueTransfer) "直接删除" else "确认删除", color = CardGameColors.CrimsonDanger)
+                    }
                 }
             },
             dismissButton = {
@@ -264,8 +288,10 @@ fun WishDetailScreen(
 @Composable
 private fun HeroDetailCard(
     card: WishCard,
+    hasRecords: Boolean,
     onOpenUrl: (String) -> Unit,
     onQuickSaveClick: () -> Unit,
+    onTransferSavingsClick: () -> Unit,
     onSettleClick: () -> Unit
 ) {
     val rarity = card.rarity
@@ -424,6 +450,23 @@ private fun HeroDetailCard(
                             Spacer(Modifier.width(4.dp))
                             Text("破封结算奖励", style = MaterialTheme.typography.labelLarge)
                         }
+                    }
+                }
+
+                if (hasRecords) {
+                    OutlinedButton(
+                        onClick = onTransferSavingsClick,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, CardGameColors.SovereignGold.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "换心愿了？转移已攒金额与记录到其他藏品",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = CardGameColors.SovereignGoldBright,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             } else {

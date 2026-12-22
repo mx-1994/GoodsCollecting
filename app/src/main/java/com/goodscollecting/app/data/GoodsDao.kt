@@ -112,6 +112,58 @@ interface GoodsDao {
     @Query("DELETE FROM saving_record WHERE id = :recordId")
     suspend fun deleteSavingRecordById(recordId: Long)
 
+    @Query("SELECT * FROM saving_record WHERE wish_id = :wishId ORDER BY record_date DESC, id DESC")
+    suspend fun getRecordsForWishOnce(wishId: Long): List<SavingRecordEntity>
+
+    @Query("UPDATE saving_record SET wish_id = :toWishId WHERE wish_id = :fromWishId AND id IN (:recordIds)")
+    suspend fun reassignRecords(fromWishId: Long, toWishId: Long, recordIds: List<Long>): Int
+
+    @Query("SELECT COUNT(id) FROM saving_record WHERE wish_id = :wishId")
+    suspend fun countRecordsForWish(wishId: Long): Int
+
+    /**
+     * Atomically transfers selected saving records from an active wish to another active wish.
+     * Only deletes the source wish when deleteSourceIfEmpty is true AND zero records remain on it.
+     */
+    @Transaction
+    suspend fun transferRecordsAtomic(
+        fromWishId: Long,
+        toWishId: Long,
+        recordIds: List<Long>,
+        deleteSourceIfEmpty: Boolean
+    ): Boolean {
+        if (fromWishId == toWishId || recordIds.isEmpty()) return false
+        reassignRecords(fromWishId = fromWishId, toWishId = toWishId, recordIds = recordIds)
+        val remaining = countRecordsForWish(fromWishId)
+        val shouldDelete = deleteSourceIfEmpty && remaining == 0
+        if (shouldDelete) {
+            deleteWishById(fromWishId)
+        }
+        return shouldDelete
+    }
+
+    /**
+     * Atomically creates a brand-new active wish and transfers selected records into it.
+     */
+    @Transaction
+    suspend fun createWishAndTransferAtomic(
+        newWish: WishEntity,
+        fromWishId: Long,
+        recordIds: List<Long>,
+        deleteSourceIfEmpty: Boolean
+    ): Pair<Long, Boolean> {
+        val newWishId = insertWish(newWish)
+        if (recordIds.isNotEmpty()) {
+            reassignRecords(fromWishId = fromWishId, toWishId = newWishId, recordIds = recordIds)
+        }
+        val remaining = countRecordsForWish(fromWishId)
+        val shouldDelete = deleteSourceIfEmpty && remaining == 0
+        if (shouldDelete) {
+            deleteWishById(fromWishId)
+        }
+        return newWishId to shouldDelete
+    }
+
     @Query("SELECT * FROM wish_item ORDER BY id ASC")
     suspend fun getAllWishesOnce(): List<WishEntity>
 

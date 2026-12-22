@@ -32,7 +32,7 @@
 | 备份编解码 | Android 内置 `org.json` + `java.util.Base64`（零第三方序列化依赖），Schema v1（向后兼容且支持自定义圆形图标导出恢复） |
 | 图标与图片 | 系统 Photo Picker（免存储权限）+ `ImageDecoder` 下采样 + 自研圆形选区裁切存 `256×256` WebP + 内存 `LruCache`（零 Glide/Coil） |
 | 依赖克制 | 不引入 Hilt / Retrofit / OkHttp / Glide / Lottie / Navigation-Compose |
-| 构建优化 | Release 开启 R8 Full Mode + 资源压缩（目标体积 `≤ 5 MB`，实测 `2.85 MB`） |
+| 构建优化 | Release 开启 R8 Full Mode + 资源压缩（目标体积 `≤ 5 MB`，实测 `2.90 MB`） |
 | Android 17 适配 | 全程 Edge-to-Edge、不锁竖屏、自适应窗口列宽（`GridCells.Adaptive`）、零敏感权限 |
 
 ---
@@ -71,6 +71,14 @@
 ---
 
 ## 5. 变更日志（Changelog）
+
+### `v1.3.0` — 2026-12-22
+- **feat**：新增「放弃/更换藏品时的蓄能金额与记录转移」功能（`TransferPlanner` + `TransferSavingsSheet` + Room `@Transaction` 原子迁移）：
+  - **两处直观入口**：进行中心愿卡详情页新增「换心愿了？转移已攒金额与记录到其他藏品」按钮；在删除带有蓄能记录的心愿卡二次确认弹窗中新增「先转移蓄能」保护入口，避免误删已省成果；
+  - **两种承接方式**：可一键转入牌桌上其他蓄能中心愿卡（实时预览转入后金额、进度百分比与是否满额可破封），也可直接选择「铸造新心愿卡并直接承接」一步完成建卡与迁移；
+  - **全量或按条迁移**：默认全量转出并勾选「转出后移除原心愿卡」（同时清理孤立自定义图片），支持展开「按条筛选」仅转移部分记录（未全量转出时强制禁用原卡删除，杜绝误删未迁移流水）；
+  - **账本与统计无损守恒**：通过 SQL `UPDATE saving_record SET wish_id = :toWishId` 原样保留分精度金额、原始来源与年月日日期，不破坏全局总省钱额与自律战绩榜统计，转移完成后自动跳转至承接目标卡详情页并弹出暗金反馈条。
+- 验证基线：23 项 JVM 单元测试通过（新增 `TransferPlannerTest` 4 项）；零编译警告；零新增权限；Release APK **2.90 MB**。
 
 ### `v1.2.1` — 2026-12-22
 - **fix**：收敛本机应用选择面板候选列表（`LinkRouter` + `AndroidManifest` `CATEGORY_APP_BROWSER` 查询），仅保留电商平台与真正浏览器，过滤 WPS、今日头条、微博、网易云音乐等抢注 `https://` 的非电商应用。
