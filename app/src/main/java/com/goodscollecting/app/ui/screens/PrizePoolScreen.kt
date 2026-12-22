@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.goodscollecting.app.model.DisciplineHabit
 import com.goodscollecting.app.model.DisciplineLedgerEntry
 import com.goodscollecting.app.model.DisciplineRules
@@ -74,9 +76,10 @@ private enum class PoolLedgerTab {
 
 /**
  * Top-level Prize Pool tab (peer to Active Deck & Collection Binder).
- * Combines both core engines:
- * 1. Restraint savings (standalone records, deleted wish salvage, and transfer overflow)
- * 2. Custom Discipline Behaviors & 1:1 Discipline Points -> Prize Pool cash redemption.
+ * Organized into three distinct visual sections:
+ * 1. 自律奖池 (Hero Vault Card)
+ * 2. 自律行为 (Enclosed Discipline Habits Panel)
+ * 3. 奖池流水 & 自律值记录 (Separated Ledger Section)
  */
 @Composable
 fun PrizePoolScreen(
@@ -106,97 +109,76 @@ fun PrizePoolScreen(
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 104.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .widthIn(max = 720.dp)
                 .fillMaxSize()
         ) {
-            item {
+            // Section 1: 自律奖池
+            item(key = "section_vault") {
                 PrizePoolVaultCard(
                     balanceCents = poolBalanceCents,
                     disciplinePoints = disciplinePoints,
-                    recordCount = poolRecords.size,
                     onAddClick = onAddPoolSavingClick,
                     onTransferClick = onTransferToWishClick,
                     onRedeemClick = onRedeemPointsClick
                 )
             }
 
-            // Custom Discipline Behaviors Section
-            item {
-                Row(
+            // Section 2: 自律行为 (Dedicated enclosed section card with breathing room above & below)
+            item(key = "section_habits") {
+                DisciplineHabitsSectionCard(
+                    habits = disciplineHabits,
+                    onCreateHabitClick = onCreateHabitClick,
+                    onCheckInClick = onCheckInHabitClick,
+                    onEditClick = onEditHabitClick,
+                    onDeleteClick = { habitToDelete = it },
+                    modifier = Modifier.padding(top = 12.dp)
+                )
+            }
+
+            // Section 3: 奖池流水 & 自律值记录 (Distinct visual divider + section header + segmented tabs)
+            item(key = "section_ledger_header") {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(top = 14.dp, bottom = 2.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "自定义自律行为（${disciplineHabits.size}）",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = CardGameColors.IvoryText
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HorizontalDivider(
+                            modifier = Modifier.weight(1f),
+                            color = CardGameColors.FrameHairline.copy(alpha = 0.7f)
                         )
                         Text(
-                            text = "打卡赢自律值，随时 1:1 兑换奖池奖金",
-                            style = MaterialTheme.typography.labelSmall,
+                            text = "收支明细",
+                            style = MaterialTheme.typography.labelMedium,
                             color = CardGameColors.MutedText
                         )
-                    }
-                    OutlinedButton(
-                        onClick = onCreateHabitClick,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, DisciplineViolet.copy(alpha = 0.65f)),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            tint = DisciplineVioletBright,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(
-                            text = "新增行为",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = DisciplineVioletBright,
-                            maxLines = 1,
-                            softWrap = false
+                        HorizontalDivider(
+                            modifier = Modifier.weight(1f),
+                            color = CardGameColors.FrameHairline.copy(alpha = 0.7f)
                         )
                     }
-                }
-            }
 
-            if (disciplineHabits.isEmpty()) {
-                item {
-                    EmptyDisciplineHabitsCard(onCreateClick = onCreateHabitClick)
-                }
-            } else {
-                items(items = disciplineHabits, key = { "habit_${it.id}" }) { habit ->
-                    DisciplineHabitCard(
-                        habit = habit,
-                        onCheckInClick = { onCheckInHabitClick(habit) },
-                        onEditClick = { onEditHabitClick(habit) },
-                        onDeleteClick = { habitToDelete = habit }
+                    PoolLedgerSwitcher(
+                        activeTab = activeLedgerTab,
+                        cashCount = poolRecords.size,
+                        disciplineCount = disciplineLedger.size,
+                        onSelectTab = { activeLedgerTab = it }
                     )
                 }
-            }
-
-            // Segmented Ledger Switcher (Prize Pool Cash vs Discipline Points)
-            item {
-                PoolLedgerSwitcher(
-                    activeTab = activeLedgerTab,
-                    cashCount = poolRecords.size,
-                    disciplineCount = disciplineLedger.size,
-                    onSelectTab = { activeLedgerTab = it }
-                )
             }
 
             when (activeLedgerTab) {
                 PoolLedgerTab.CASH -> {
                     if (poolRecords.isEmpty()) {
-                        item {
+                        item(key = "empty_cash") {
                             EmptyPrizePoolCard(onAddClick = onAddPoolSavingClick)
                         }
                     } else {
@@ -211,7 +193,7 @@ fun PrizePoolScreen(
 
                 PoolLedgerTab.DISCIPLINE -> {
                     if (disciplineLedger.isEmpty()) {
-                        item {
+                        item(key = "empty_discipline") {
                             EmptyDisciplineLedgerCard(
                                 hasHabits = disciplineHabits.isNotEmpty(),
                                 onCreateHabitClick = onCreateHabitClick
@@ -322,7 +304,6 @@ fun PrizePoolScreen(
 private fun PrizePoolVaultCard(
     balanceCents: Long,
     disciplinePoints: Long,
-    recordCount: Int,
     onAddClick: () -> Unit,
     onTransferClick: () -> Unit,
     onRedeemClick: () -> Unit
@@ -357,54 +338,34 @@ private fun PrizePoolVaultCard(
             .padding(18.dp)
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // Centered Hero Title ("自律奖池") + Centered Balance
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = CardGameColors.SovereignGold.copy(alpha = 0.16f),
-                        border = BorderStroke(1.dp, CardGameColors.SovereignGold.copy(alpha = 0.7f)),
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            PrizePoolVaultIcon(
-                                tint = CardGameColors.SovereignGoldBright,
-                                size = 24.dp
-                            )
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "自律奖池 · 自由调拨",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = CardGameColors.SovereignGold
-                        )
-                        Text(
-                            text = MoneyUtils.formatCents(balanceCents),
-                            style = MaterialTheme.typography.displaySmall,
-                            color = CardGameColors.IvoryText
-                        )
-                    }
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = CardGameColors.CardInnerWell,
-                    border = BorderStroke(1.dp, CardGameColors.FrameHairline)
-                ) {
+                    PrizePoolVaultIcon(
+                        tint = CardGameColors.SovereignGoldBright,
+                        size = 20.dp
+                    )
                     Text(
-                        text = "$recordCount 笔奖金",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = CardGameColors.EmeraldEnergy,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        text = "自律奖池",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = CardGameColors.SovereignGold
                     )
                 }
+                Text(
+                    text = MoneyUtils.formatCents(balanceCents),
+                    style = MaterialTheme.typography.displaySmall.copy(fontSize = 34.sp, lineHeight = 40.sp),
+                    color = CardGameColors.IvoryText,
+                    textAlign = TextAlign.Center
+                )
             }
 
             // Discipline Points -> 1:1 Cash Redemption Strip
@@ -527,25 +488,180 @@ private fun PrizePoolVaultCard(
     }
 }
 
+/**
+ * Enclosed Section 2 panel clearly isolating 自律行为 from both the top Vault Card and the bottom Ledger.
+ */
 @Composable
-private fun DisciplineHabitCard(
+private fun DisciplineHabitsSectionCard(
+    habits: List<DisciplineHabit>,
+    onCreateHabitClick: () -> Unit,
+    onCheckInClick: (DisciplineHabit) -> Unit,
+    onEditClick: (DisciplineHabit) -> Unit,
+    onDeleteClick: (DisciplineHabit) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Surface(
+        shape = shape,
+        color = Color.Transparent,
+        border = BorderStroke(1.dp, DisciplineViolet.copy(alpha = 0.45f)),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xFF1F1A36),
+                            CardGameColors.CardSurface
+                        )
+                    )
+                )
+                .padding(16.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(3.5.dp)
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(DisciplineViolet)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "自律行为",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = CardGameColors.IvoryText
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = DisciplineViolet.copy(alpha = 0.18f),
+                                    border = BorderStroke(0.8.dp, DisciplineViolet.copy(alpha = 0.5f))
+                                ) {
+                                    Text(
+                                        text = "${habits.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = DisciplineVioletBright,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "打卡赢自律值，随时 1:1 兑换奖池奖金",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CardGameColors.SlateText
+                            )
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = onCreateHabitClick,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, DisciplineViolet.copy(alpha = 0.7f)),
+                        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            tint = DisciplineVioletBright,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = "新增行为",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = DisciplineVioletBright,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = DisciplineViolet.copy(alpha = 0.18f))
+
+                if (habits.isEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(CardGameColors.CardInnerWell.copy(alpha = 0.75f))
+                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "还没有自律行为",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = CardGameColors.IvoryText
+                        )
+                        Text(
+                            text = "例如：添加「健身」（每次 +10 点）或「每天学习2小时视频剪辑」（每次 +10 点），坚持打卡即可累积自律值。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = CardGameColors.SlateText
+                        )
+                        Button(
+                            onClick = onCreateHabitClick,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = DisciplineViolet,
+                                contentColor = DisciplineVioletInk
+                            )
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("创建第一个自律行为", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        habits.forEach { habit ->
+                            DisciplineHabitNestedRow(
+                                habit = habit,
+                                onCheckInClick = { onCheckInClick(habit) },
+                                onEditClick = { onEditClick(habit) },
+                                onDeleteClick = { onDeleteClick(habit) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DisciplineHabitNestedRow(
     habit: DisciplineHabit,
     onCheckInClick: () -> Unit,
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = CardGameColors.CardSurface,
-        border = BorderStroke(1.dp, DisciplineViolet.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(14.dp),
+        color = CardGameColors.CardInnerWell,
+        border = BorderStroke(0.8.dp, CardGameColors.FrameHairline),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
+                .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Column(
                 modifier = Modifier.weight(1f),
@@ -582,7 +698,7 @@ private fun DisciplineHabitCard(
                     text = if (habit.checkInCount > 0) {
                         "已打卡 ${habit.checkInCount} 次 · 累计 +${habit.totalPointsEarned} 点"
                     } else {
-                        "每次完成可获 ${habit.pointsPerLog} 点自律值（= ${MoneyUtils.formatCents(DisciplineRules.pointsToCents(habit.pointsPerLog))}）"
+                        "尚未打卡 · 可兑 ${MoneyUtils.formatCents(DisciplineRules.pointsToCents(habit.pointsPerLog))}"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = CardGameColors.SlateText,
@@ -597,24 +713,24 @@ private fun DisciplineHabitCard(
             ) {
                 IconButton(
                     onClick = onEditClick,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Edit,
                         contentDescription = "编辑自律行为",
                         tint = CardGameColors.SlateText,
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
                 IconButton(
                     onClick = onDeleteClick,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(30.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "移除自律行为",
                         tint = CardGameColors.MutedText,
-                        modifier = Modifier.size(17.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
                 Spacer(Modifier.width(2.dp))
@@ -625,50 +741,12 @@ private fun DisciplineHabitCard(
                         containerColor = DisciplineViolet,
                         contentColor = DisciplineVioletInk
                     ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 7.dp)
                 ) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(3.dp))
                     Text("打卡", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyDisciplineHabitsCard(onCreateClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = CardGameColors.CardSurface,
-        border = BorderStroke(1.dp, CardGameColors.FrameHairline),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = "还没有自定义自律行为",
-                style = MaterialTheme.typography.titleMedium,
-                color = CardGameColors.IvoryText
-            )
-            Text(
-                text = "例如：添加「健身」（每次 +10 点）或「每天学习2小时视频剪辑」（每次 +10 点），坚持打卡后可 1:1 兑换入奖池。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = CardGameColors.SlateText
-            )
-            Button(
-                onClick = onCreateClick,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = DisciplineViolet,
-                    contentColor = DisciplineVioletInk
-                )
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(17.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("创建第一个自律行为", style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -685,9 +763,7 @@ private fun PoolLedgerSwitcher(
         shape = RoundedCornerShape(14.dp),
         color = CardGameColors.CardInnerWell,
         border = BorderStroke(1.dp, CardGameColors.FrameHairline),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp)
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
@@ -696,7 +772,7 @@ private fun PoolLedgerSwitcher(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             LedgerTabPill(
-                label = "奖池奖金流水 ($cashCount)",
+                label = "奖池流水 ($cashCount)",
                 selected = activeTab == PoolLedgerTab.CASH,
                 accentColor = CardGameColors.SovereignGold,
                 onClick = { onSelectTab(PoolLedgerTab.CASH) },
@@ -746,7 +822,7 @@ private fun LedgerTabPill(
 @Composable
 private fun EmptyPrizePoolCard(onAddClick: () -> Unit) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = CardGameColors.CardSurface,
         border = BorderStroke(1.dp, CardGameColors.FrameHairline),
         modifier = Modifier.fillMaxWidth()
@@ -758,7 +834,7 @@ private fun EmptyPrizePoolCard(onAddClick: () -> Unit) {
         ) {
             PrizePoolVaultIcon(tint = CardGameColors.SovereignGold, size = 34.dp)
             Text(
-                text = "奖池奖金目前为空",
+                text = "奖池流水目前为空",
                 style = MaterialTheme.typography.titleLarge,
                 color = CardGameColors.IvoryText
             )
@@ -789,7 +865,7 @@ private fun EmptyDisciplineLedgerCard(
     onCreateHabitClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(18.dp),
         color = CardGameColors.CardSurface,
         border = BorderStroke(1.dp, CardGameColors.FrameHairline),
         modifier = Modifier.fillMaxWidth()

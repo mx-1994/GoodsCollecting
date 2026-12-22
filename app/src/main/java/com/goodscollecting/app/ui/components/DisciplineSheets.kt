@@ -98,7 +98,7 @@ fun DisciplineHabitEditorSheet(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = if (editingHabit == null) "新增自定义自律行为" else "编辑自律行为",
+                        text = if (editingHabit == null) "新增自律行为" else "编辑自律行为",
                         style = MaterialTheme.typography.titleMedium,
                         color = DisciplineVioletBright
                     )

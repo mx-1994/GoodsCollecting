@@ -354,23 +354,7 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
                         }
                     )
 
-                    MainDeckTab.POOL -> ExtendedFloatingActionButton(
-                        onClick = { showPoolSaveSheet = true },
-                        containerColor = CardGameColors.EmeraldEnergy,
-                        contentColor = Color(0xFF042216),
-                        shape = RoundedCornerShape(16.dp),
-                        icon = {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        },
-                        text = {
-                            Text("记一笔", style = MaterialTheme.typography.labelLarge)
-                        }
-                    )
-
+                    MainDeckTab.POOL,
                     MainDeckTab.BINDER -> Unit
                 }
             },
