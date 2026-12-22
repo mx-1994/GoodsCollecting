@@ -60,7 +60,7 @@
 ### 1. 克隆仓库并配置 SDK 路径
 
 ```powershell
-git clone <repo-url> GoodsCollecting
+git clone https://github.com/mx-1994/GoodsCollecting.git
 cd GoodsCollecting
 ```
 
