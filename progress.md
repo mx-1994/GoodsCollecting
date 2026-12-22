@@ -54,19 +54,28 @@
   - 创建并启动 `GoodsCollecting_API37`（`SDK=37 / Release=17`），实测建卡 → 两次分精度蓄能（`¥20.50 + ¥35.00`）→ 满额鎏金态 → 3D 翻卡结算奖励 → 藏品卡册与战绩榜 → 备份弹窗，全程零崩溃。
 - [x] **M6 · 版本控制与 Agent 约束接入**（2026-12-22）
   - 初始化 Git 仓库（`main` 分支），建立 `progress.md` 进度追踪与根目录 `AGENTS.md` 硬约束规则。
-- [ ] **M7 · 真机安装验收与细节打磨**
-  - 在目标 Android 17 真机安装实测，根据实机手感收口视觉与交互微调。
+- [x] **M7 · 真机初轮验收与交互打磨（`v1.0.1` ~ `v1.2.1`）**（2026-12-22）
+  - 完成 Android 17 真机安装与交互反馈迭代：暗黑描金 Snackbar、消除编译期警告、收回一级卡片删除按钮、心愿卡圆形自定义图片裁切上传、本机电商/浏览器白名单选择面板及匹配平台鎏金推荐横卡。
+- [x] **M8 · 心愿变更转移与奖池大类（`v1.3.0` ~ `v1.4.0`）**（2026-12-22）
+  - 完成废弃心愿卡蓄能原子迁移（支持转入已有卡或当场建新卡、溢出自动精确拆分入奖池）与同级「奖池」大类（独立记一笔 + 按记录/按金额调拨至心愿卡 + Room `MIGRATION_2_3` + JSON `poolRecords` 备份兼容）。
+- [ ] **M9 · `v1.4.0` 全链路实机/模拟器验收与收口**
+  - 完成下方待验收项并确认是否需要正式签名或桌面启动快捷方式。
 
 ---
 
-## 4. 已知瑕疵与待办 Backlog
+## 4. 已知瑕疵与待办 Backlog（已收束）
 
-- [x] **Snackbar 视觉统一**（2026-12-22）：已替换为暗黑描金样式 `CardGameSnackbarHost`，同步覆盖悬赏牌桌、藏品卡册与心愿详情页。
-- [x] **消除编译期 Minor 警告**（2026-12-22）：
-  - `QuickSaveSheet.kt` / `WishEditorSheet.kt` 已迁移至 Material3 1.5 的 `rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))`。
-  - `gradle.properties` 已补充 `android.suppressUnsupportedCompileSdk=37.1`，Debug/Release 编译零警告。
-- [ ] **正式签名配置**：当前 `release` 复用 `debug` 签名便于个人直装；如需对外分发需切换独立 Keystore。
-- [ ] **导出/导入真机文件流验证**：在真机系统文件管理器中完整跑一遍导出 `.json` → 卸载重装 → 恢复验证。
+### 待验收（优先）
+- [ ] **`v1.3.0` / `v1.4.0` 新链路实机走查**：覆盖安装验证 Room `v2 → v3` 无损迁移、废弃心愿卡转移溢出自动入奖池、奖池独立「记一笔」、奖池按记录/按金额调拨至心愿卡。
+- [ ] **导出/导入备份真机闭环验证**：导出含自定义圆形图标 + 奖池流水（`poolRecords`）的 `.json` 文件 → 卸载重装 → 覆盖/合并恢复验证。
+
+### 按需后续（低优先级，不阻塞自用）
+- [ ] **正式 Release 签名配置**：当前 `release` 沿用 `debug` 签名方便个人直装；仅对外分发或上架前需切换独立 Keystore。
+- [ ] **开发/测试环境便利项**：按需决定是否创建桌面/开始菜单「一键启动 Android 17 模拟器」快捷方式，或通过 `winget install Google.AndroidStudio` 安装 Android Studio（当前本机仅装独立 Android SDK，常用命令已沉淀至桌面 `GoodsCollecting_安卓模拟器常用命令.txt`）。
+
+### 已完成清理
+- [x] **Snackbar 视觉统一**（2026-12-22）：已替换为暗黑描金样式 `CardGameSnackbarHost`，覆盖牌桌、奖池、卡册、详情页与结算页。
+- [x] **消除编译期 Minor 警告**（2026-12-22）：完成 Material 3 1.5 的 `rememberBottomSheetState` / `rememberSliderState` 迁移与 `android.suppressUnsupportedCompileSdk=37.1`，Debug/Release 编译零警告。
 
 ---
 
