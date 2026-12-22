@@ -7,6 +7,8 @@ import com.goodscollecting.app.data.GoodsRepository
 import com.goodscollecting.app.model.BackupImportMode
 import com.goodscollecting.app.model.BackupResult
 import com.goodscollecting.app.model.CardEmblem
+import com.goodscollecting.app.model.DisciplineHabit
+import com.goodscollecting.app.model.DisciplineLedgerEntry
 import com.goodscollecting.app.model.GlobalSummary
 import com.goodscollecting.app.model.MoneyUtils
 import com.goodscollecting.app.model.SavingEntry
@@ -41,6 +43,12 @@ class GoodsViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val poolRecords: StateFlow<List<SavingEntry>> = repository.poolRecords
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val disciplineHabits: StateFlow<List<DisciplineHabit>> = repository.disciplineHabits
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val disciplineLedger: StateFlow<List<DisciplineLedgerEntry>> = repository.disciplineLedger
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val globalSummary: StateFlow<GlobalSummary> = repository.globalSummary
@@ -135,11 +143,17 @@ class GoodsViewModel(
 
     fun deleteWish(wishId: Long) {
         viewModelScope.launch {
-            repository.deleteWish(wishId)
+            val outcome = repository.deleteWish(wishId)
             if (_selectedWishId.value == wishId) {
                 _selectedWishId.value = null
             }
-            _messages.tryEmit("心愿卡已移除")
+            if (outcome != null && outcome.preservedRecordCount > 0) {
+                _messages.tryEmit(
+                    "已移除「${outcome.title}」，${outcome.preservedRecordCount} 笔蓄能（${MoneyUtils.formatCents(outcome.preservedAmountCents)}）已自动转入奖池"
+                )
+            } else {
+                _messages.tryEmit("心愿卡已移除")
+            }
         }
     }
 
@@ -179,6 +193,66 @@ class GoodsViewModel(
         viewModelScope.launch {
             repository.deleteSaving(recordId)
             _messages.tryEmit("已撤销该笔蓄能记录")
+        }
+    }
+
+    fun createDisciplineHabit(title: String, pointsPerLog: Long) {
+        viewModelScope.launch {
+            repository.createDisciplineHabit(title = title, pointsPerLog = pointsPerLog)
+            _messages.tryEmit("已创建自律行为「$title」（每次 +${pointsPerLog} 点）")
+        }
+    }
+
+    fun updateDisciplineHabit(habitId: Long, title: String, pointsPerLog: Long) {
+        viewModelScope.launch {
+            repository.updateDisciplineHabit(habitId = habitId, title = title, pointsPerLog = pointsPerLog)
+            _messages.tryEmit("已更新自律行为「$title」（每次 +${pointsPerLog} 点）")
+        }
+    }
+
+    fun deleteDisciplineHabit(habitId: Long, title: String) {
+        viewModelScope.launch {
+            repository.deleteDisciplineHabit(habitId)
+            _messages.tryEmit("已移除自律行为「$title」，历史自律值已保留")
+        }
+    }
+
+    fun checkInDisciplineHabit(habitId: Long, note: String?, recordDate: String) {
+        viewModelScope.launch {
+            repository.checkInDisciplineHabit(
+                habitId = habitId,
+                note = note,
+                recordDate = recordDate
+            ).fold(
+                onSuccess = { (habitTitle, pts) ->
+                    _messages.tryEmit("自律打卡成功：$habitTitle +${pts} 点自律值")
+                },
+                onFailure = { err ->
+                    _messages.tryEmit("打卡失败：${err.message ?: "未知错误"}")
+                }
+            )
+        }
+    }
+
+    fun deleteDisciplineCheckIn(entryId: Long) {
+        viewModelScope.launch {
+            repository.deleteDisciplineCheckIn(entryId).fold(
+                onSuccess = { _messages.tryEmit("已撤销该笔自律打卡记录") },
+                onFailure = { err -> _messages.tryEmit(err.message ?: "无法撤销该笔记录") }
+            )
+        }
+    }
+
+    fun redeemDisciplinePointsToPool(points: Long, recordDate: String) {
+        viewModelScope.launch {
+            repository.redeemDisciplinePointsToPool(points = points, recordDate = recordDate).fold(
+                onSuccess = { amountCents ->
+                    _messages.tryEmit("已兑换 $points 点自律值 → 奖池 +${MoneyUtils.formatCents(amountCents)}")
+                },
+                onFailure = { err ->
+                    _messages.tryEmit("兑换失败：${err.message ?: "未知错误"}")
+                }
+            )
         }
     }
 
@@ -320,7 +394,8 @@ class GoodsViewModel(
             result.fold(
                 onSuccess = { stats ->
                     val modeLabel = if (mode == BackupImportMode.REPLACE) "覆盖恢复" else "合并导入"
-                    _messages.tryEmit("${modeLabel}成功：${stats.wishCount} 张卡片，${stats.recordCount} 条记录")
+                    val habitPart = if (stats.habitCount > 0) "，${stats.habitCount} 项自律行为" else ""
+                    _messages.tryEmit("${modeLabel}成功：${stats.wishCount} 张卡片，${stats.recordCount} 条蓄能$habitPart")
                 },
                 onFailure = { err ->
                     _messages.tryEmit("导入失败：${err.message ?: "JSON 格式错误"}")

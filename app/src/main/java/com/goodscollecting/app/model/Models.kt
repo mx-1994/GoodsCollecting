@@ -62,7 +62,33 @@ data class GlobalSummary(
     val activeWishCount: Int = 0,
     val completedWishCount: Int = 0,
     val poolSavedCents: Long = 0L,
-    val poolRecordCount: Int = 0
+    val poolRecordCount: Int = 0,
+    val disciplinePoints: Long = 0L
+)
+
+data class DisciplineHabit(
+    val id: Long,
+    val title: String,
+    val pointsPerLog: Long,
+    val createdDate: String,
+    val checkInCount: Int,
+    val totalPointsEarned: Long
+)
+
+data class DisciplineLedgerEntry(
+    val id: Long,
+    val habitId: Long?,
+    val title: String,
+    val pointsDelta: Long,
+    val recordDate: String
+) {
+    val isEarn: Boolean get() = pointsDelta > 0L
+}
+
+data class DeleteWishOutcome(
+    val title: String,
+    val preservedRecordCount: Int,
+    val preservedAmountCents: Long
 )
 
 data class SettlementReward(
@@ -88,5 +114,6 @@ enum class BackupImportMode {
 
 data class BackupResult(
     val wishCount: Int,
-    val recordCount: Int
+    val recordCount: Int,
+    val habitCount: Int = 0
 )

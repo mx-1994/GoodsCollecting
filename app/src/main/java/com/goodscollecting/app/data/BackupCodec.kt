@@ -16,7 +16,9 @@ data class ParsedWishBackup(
 data class ParsedBackup(
     val exportedDate: String,
     val entries: List<ParsedWishBackup>,
-    val poolRecords: List<SavingRecordEntity> = emptyList()
+    val poolRecords: List<SavingRecordEntity> = emptyList(),
+    val disciplineHabits: List<DisciplineHabitEntity> = emptyList(),
+    val disciplineLedger: List<DisciplineLedgerEntity> = emptyList()
 ) {
     val wishCount: Int get() = entries.size
     val recordCount: Int get() = entries.sumOf { it.records.size } + poolRecords.size
@@ -24,7 +26,7 @@ data class ParsedBackup(
 
 /**
  * Lightweight, zero-external-dependency JSON serializer/validator for backup & restore.
- * Backward compatible with backups exported prior to Prize Pool support.
+ * Backward compatible with backups exported prior to Prize Pool / Discipline Points support.
  */
 object BackupCodec {
     private const val APP_ID = "GoodsCollecting"
@@ -33,6 +35,8 @@ object BackupCodec {
     fun encode(
         wishes: List<WishEntity>,
         records: List<SavingRecordEntity>,
+        disciplineHabits: List<DisciplineHabitEntity> = emptyList(),
+        disciplineLedger: List<DisciplineLedgerEntity> = emptyList(),
         exportedDate: String = DateUtils.todayIso(),
         readIconBytes: (String?) -> ByteArray? = { null }
     ): String {
@@ -73,6 +77,28 @@ object BackupCodec {
             poolArray.put(rec.toJsonObject())
         }
 
+        val habitsArray = JSONArray()
+        for (habit in disciplineHabits) {
+            habitsArray.put(
+                JSONObject().apply {
+                    put("title", habit.title)
+                    put("pointsPerLog", habit.pointsPerLog)
+                    put("createdDate", habit.createdDate)
+                }
+            )
+        }
+
+        val ledgerArray = JSONArray()
+        for (entry in disciplineLedger) {
+            ledgerArray.put(
+                JSONObject().apply {
+                    put("title", entry.title)
+                    put("pointsDelta", entry.pointsDelta)
+                    put("recordDate", entry.recordDate)
+                }
+            )
+        }
+
         val root = JSONObject().apply {
             put("app", APP_ID)
             put("schemaVersion", SCHEMA_VERSION)
@@ -80,6 +106,12 @@ object BackupCodec {
             put("wishes", wishesArray)
             if (poolArray.length() > 0) {
                 put("poolRecords", poolArray)
+            }
+            if (habitsArray.length() > 0) {
+                put("disciplineHabits", habitsArray)
+            }
+            if (ledgerArray.length() > 0) {
+                put("disciplineLedger", ledgerArray)
             }
         }
         return root.toString(2)
@@ -163,13 +195,31 @@ object BackupCodec {
             emptyList()
         }
 
-        // Verify rarity computation works cleanly for all targets
+        val habitsArray = root.optJSONArray("disciplineHabits")
+        val disciplineHabits = if (habitsArray != null) {
+            parseDisciplineHabits(habitsArray)
+        } else {
+            emptyList()
+        }
+
+        val ledgerArray = root.optJSONArray("disciplineLedger")
+        val disciplineLedger = if (ledgerArray != null) {
+            parseDisciplineLedger(ledgerArray)
+        } else {
+            emptyList()
+        }
+        require(disciplineLedger.sumOf { it.pointsDelta } >= 0L) {
+            "自律值流水总余额不能为负数"
+        }
+
         result.forEach { entry -> CardRarity.fromTargetCents(entry.wish.targetCents) }
 
         ParsedBackup(
             exportedDate = exportedDate,
             entries = result,
-            poolRecords = poolRecords
+            poolRecords = poolRecords,
+            disciplineHabits = disciplineHabits,
+            disciplineLedger = disciplineLedger
         )
     }
 
@@ -209,6 +259,55 @@ object BackupCodec {
                     wishId = wishId,
                     source = source,
                     amountCents = amountCents,
+                    recordDate = recordDate
+                )
+            )
+        }
+        return list
+    }
+
+    private fun parseDisciplineHabits(array: JSONArray): List<DisciplineHabitEntity> {
+        val list = ArrayList<DisciplineHabitEntity>(array.length())
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i)
+                ?: throw IllegalArgumentException("第 ${i + 1} 条自律行为格式错误")
+            val title = obj.optString("title", "").trim()
+            require(title.isNotEmpty()) { "第 ${i + 1} 条自律行为名称为空" }
+            val pts = obj.optLong("pointsPerLog", -1L)
+            require(pts > 0L) { "自律行为「$title」单次自律值非法" }
+            val createdDate = obj.optString("createdDate", "")
+            require(DateUtils.isValidIsoDate(createdDate)) {
+                "自律行为「$title」创建日期非法（需为 YYYY-MM-DD）"
+            }
+            list.add(
+                DisciplineHabitEntity(
+                    title = title,
+                    pointsPerLog = pts,
+                    createdDate = createdDate
+                )
+            )
+        }
+        return list
+    }
+
+    private fun parseDisciplineLedger(array: JSONArray): List<DisciplineLedgerEntity> {
+        val list = ArrayList<DisciplineLedgerEntity>(array.length())
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i)
+                ?: throw IllegalArgumentException("第 ${i + 1} 条自律值流水格式错误")
+            val title = obj.optString("title", "").trim()
+            require(title.isNotEmpty()) { "第 ${i + 1} 条自律值流水标题为空" }
+            val delta = obj.optLong("pointsDelta", 0L)
+            require(delta != 0L) { "自律值流水「$title」分值不能为 0" }
+            val recordDate = obj.optString("recordDate", "")
+            require(DateUtils.isValidIsoDate(recordDate)) {
+                "自律值流水「$title」日期非法（需为 YYYY-MM-DD）"
+            }
+            list.add(
+                DisciplineLedgerEntity(
+                    habitId = null,
+                    title = title,
+                    pointsDelta = delta,
                     recordDate = recordDate
                 )
             )

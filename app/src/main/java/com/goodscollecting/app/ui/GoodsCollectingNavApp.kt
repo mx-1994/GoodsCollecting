@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.goodscollecting.app.GoodsCollectingApp
 import com.goodscollecting.app.model.BackupImportMode
 import com.goodscollecting.app.model.DateUtils
+import com.goodscollecting.app.model.DisciplineHabit
 import com.goodscollecting.app.model.LinkOpenOutcome
 import com.goodscollecting.app.model.LinkRouter
 import com.goodscollecting.app.model.MoneyUtils
@@ -57,10 +58,13 @@ import com.goodscollecting.app.model.TransferPlanner
 import com.goodscollecting.app.model.WishCard
 import com.goodscollecting.app.ui.components.BackupDialog
 import com.goodscollecting.app.ui.components.CardGameSnackbarHost
+import com.goodscollecting.app.ui.components.DisciplineHabitEditorSheet
+import com.goodscollecting.app.ui.components.HabitCheckInSheet
 import com.goodscollecting.app.ui.components.LocalCardIconStorage
 import com.goodscollecting.app.ui.components.OpenLinkChooserSheet
 import com.goodscollecting.app.ui.components.PoolTransferSheet
 import com.goodscollecting.app.ui.components.QuickSaveSheet
+import com.goodscollecting.app.ui.components.RedeemPointsSheet
 import com.goodscollecting.app.ui.components.TransferSavingsSheet
 import com.goodscollecting.app.ui.components.WishEditorSheet
 import com.goodscollecting.app.ui.screens.CollectionBinderScreen
@@ -116,6 +120,8 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
     val activeWishes by viewModel.activeWishes.collectAsStateWithLifecycle()
     val completedWishes by viewModel.completedWishes.collectAsStateWithLifecycle()
     val poolRecords by viewModel.poolRecords.collectAsStateWithLifecycle()
+    val disciplineHabits by viewModel.disciplineHabits.collectAsStateWithLifecycle()
+    val disciplineLedger by viewModel.disciplineLedger.collectAsStateWithLifecycle()
     val summary by viewModel.globalSummary.collectAsStateWithLifecycle()
     val topSources by viewModel.topSources.collectAsStateWithLifecycle()
     val selectedWishId by viewModel.selectedWishId.collectAsStateWithLifecycle()
@@ -128,6 +134,10 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
     var quickSaveTarget by remember { mutableStateOf<WishCard?>(null) }
     var showPoolSaveSheet by remember { mutableStateOf(false) }
     var showPoolTransferSheet by remember { mutableStateOf(false) }
+    var showCreateHabitSheet by remember { mutableStateOf(false) }
+    var editingHabit by remember { mutableStateOf<DisciplineHabit?>(null) }
+    var checkInTargetHabit by remember { mutableStateOf<DisciplineHabit?>(null) }
+    var showRedeemPointsSheet by remember { mutableStateOf(false) }
     var showCreateWishSheet by remember { mutableStateOf(false) }
     var editingWish by remember { mutableStateOf<WishCard?>(null) }
     var transferSourceWish by remember { mutableStateOf<WishCard?>(null) }
@@ -153,7 +163,8 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
                 stats
             }.fold(
                 onSuccess = { stats ->
-                    viewModel.postMessage("备份导出成功：${stats.wishCount} 张卡片，${stats.recordCount} 条记录")
+                    val habitPart = if (stats.habitCount > 0) "，${stats.habitCount} 项自律行为" else ""
+                    viewModel.postMessage("备份导出成功：${stats.wishCount} 张卡片，${stats.recordCount} 条蓄能$habitPart")
                 },
                 onFailure = { err ->
                     viewModel.postMessage("备份导出失败：${err.message ?: "未知错误"}")
@@ -430,10 +441,21 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
 
                     MainDeckTab.POOL -> PrizePoolScreen(
                         poolBalanceCents = summary.poolSavedCents,
+                        disciplinePoints = summary.disciplinePoints,
                         poolRecords = poolRecords,
+                        disciplineHabits = disciplineHabits,
+                        disciplineLedger = disciplineLedger,
                         onAddPoolSavingClick = { showPoolSaveSheet = true },
                         onTransferToWishClick = { showPoolTransferSheet = true },
+                        onRedeemPointsClick = { showRedeemPointsSheet = true },
+                        onCreateHabitClick = { showCreateHabitSheet = true },
+                        onEditHabitClick = { habit -> editingHabit = habit },
+                        onDeleteHabitConfirmed = { habit ->
+                            viewModel.deleteDisciplineHabit(habit.id, habit.title)
+                        },
+                        onCheckInHabitClick = { habit -> checkInTargetHabit = habit },
                         onDeleteRecord = { entry -> viewModel.deleteSaving(entry.id) },
+                        onDeleteDisciplineCheckIn = { entry -> viewModel.deleteDisciplineCheckIn(entry.id) },
                         modifier = Modifier.fillMaxWidth()
                     )
 
@@ -550,6 +572,62 @@ private fun GoodsCollectingNavAppContent(viewModel: GoodsViewModel) {
                     recordDate = recordDate
                 )
                 showPoolSaveSheet = false
+            }
+        )
+    }
+
+    if (showCreateHabitSheet) {
+        DisciplineHabitEditorSheet(
+            editingHabit = null,
+            onDismiss = { showCreateHabitSheet = false },
+            onSave = { title, pointsPerLog ->
+                viewModel.createDisciplineHabit(title = title, pointsPerLog = pointsPerLog)
+                showCreateHabitSheet = false
+            }
+        )
+    }
+
+    editingHabit?.let { habitToEdit ->
+        DisciplineHabitEditorSheet(
+            editingHabit = habitToEdit,
+            onDismiss = { editingHabit = null },
+            onSave = { title, pointsPerLog ->
+                viewModel.updateDisciplineHabit(
+                    habitId = habitToEdit.id,
+                    title = title,
+                    pointsPerLog = pointsPerLog
+                )
+                editingHabit = null
+            }
+        )
+    }
+
+    checkInTargetHabit?.let { habit ->
+        HabitCheckInSheet(
+            habit = habit,
+            onDismiss = { checkInTargetHabit = null },
+            onConfirm = { note, recordDate ->
+                viewModel.checkInDisciplineHabit(
+                    habitId = habit.id,
+                    note = note,
+                    recordDate = recordDate
+                )
+                checkInTargetHabit = null
+            }
+        )
+    }
+
+    if (showRedeemPointsSheet) {
+        RedeemPointsSheet(
+            availablePoints = summary.disciplinePoints,
+            poolBalanceCents = summary.poolSavedCents,
+            onDismiss = { showRedeemPointsSheet = false },
+            onConfirm = { points, recordDate ->
+                viewModel.redeemDisciplinePointsToPool(
+                    points = points,
+                    recordDate = recordDate
+                )
+                showRedeemPointsSheet = false
             }
         )
     }

@@ -4,6 +4,10 @@ import com.goodscollecting.app.model.BackupImportMode
 import com.goodscollecting.app.model.BackupResult
 import com.goodscollecting.app.model.CardEmblem
 import com.goodscollecting.app.model.DateUtils
+import com.goodscollecting.app.model.DeleteWishOutcome
+import com.goodscollecting.app.model.DisciplineHabit
+import com.goodscollecting.app.model.DisciplineLedgerEntry
+import com.goodscollecting.app.model.DisciplineRules
 import com.goodscollecting.app.model.GlobalSummary
 import com.goodscollecting.app.model.SavingEntry
 import com.goodscollecting.app.model.SettlementReward
@@ -30,6 +34,12 @@ class GoodsRepository(
     val poolRecords: Flow<List<SavingEntry>> = dao.observePoolRecords()
         .map { list -> list.map { it.toDomain() } }
 
+    val disciplineHabits: Flow<List<DisciplineHabit>> = dao.observeDisciplineHabits()
+        .map { rows -> rows.map { it.toDomain() } }
+
+    val disciplineLedger: Flow<List<DisciplineLedgerEntry>> = dao.observeDisciplineLedger()
+        .map { list -> list.map { it.toDomain() } }
+
     val globalSummary: Flow<GlobalSummary> = dao.observeGlobalSummary()
         .map { row ->
             GlobalSummary(
@@ -38,7 +48,8 @@ class GoodsRepository(
                 activeWishCount = row.activeWishCount,
                 completedWishCount = row.completedWishCount,
                 poolSavedCents = row.poolSavedCents,
-                poolRecordCount = row.poolRecordCount
+                poolRecordCount = row.poolRecordCount,
+                disciplinePoints = row.disciplinePoints
             )
         }
 
@@ -98,12 +109,33 @@ class GoodsRepository(
         }
     }
 
-    suspend fun deleteWish(wishId: Long) {
-        val oldPath = dao.getWishEntityOnce(wishId)?.iconImagePath
-        dao.deleteWishById(wishId)
-        if (!oldPath.isNullOrBlank()) {
-            withContext(Dispatchers.IO) { iconStorage.deleteIcon(oldPath) }
+    /**
+     * Deletes a wish card.
+     * For active wish cards, any existing saving records are atomically preserved in the Prize Pool
+     * so accumulated discipline/restraint savings are never lost.
+     * For already-settled completed cards, removes the archived trophy card normally.
+     */
+    suspend fun deleteWish(wishId: Long): DeleteWishOutcome? {
+        val entity = dao.getWishEntityOnce(wishId) ?: return null
+        val outcome = if (entity.status == WishEntity.STATUS_ACTIVE) {
+            val (preservedCount, preservedCents) = dao.deleteActiveWishPreservingSavingsToPool(wishId)
+            DeleteWishOutcome(
+                title = entity.title,
+                preservedRecordCount = preservedCount,
+                preservedAmountCents = preservedCents
+            )
+        } else {
+            dao.deleteWishById(wishId)
+            DeleteWishOutcome(
+                title = entity.title,
+                preservedRecordCount = 0,
+                preservedAmountCents = 0L
+            )
         }
+        if (!entity.iconImagePath.isNullOrBlank()) {
+            withContext(Dispatchers.IO) { iconStorage.deleteIcon(entity.iconImagePath) }
+        }
+        return outcome
     }
 
     suspend fun addSaving(
@@ -142,6 +174,97 @@ class GoodsRepository(
 
     suspend fun deleteSaving(recordId: Long) {
         dao.deleteSavingRecordById(recordId)
+    }
+
+    // --- Custom Discipline Behaviors & 1:1 Prize Pool Redemption ---
+
+    suspend fun createDisciplineHabit(
+        title: String,
+        pointsPerLog: Long,
+        createdDate: String = DateUtils.todayIso()
+    ): Long {
+        require(pointsPerLog > 0L) { "每次奖励自律值必须大于 0" }
+        return dao.insertDisciplineHabit(
+            DisciplineHabitEntity(
+                title = title.trim(),
+                pointsPerLog = pointsPerLog,
+                createdDate = createdDate
+            )
+        )
+    }
+
+    suspend fun updateDisciplineHabit(
+        habitId: Long,
+        title: String,
+        pointsPerLog: Long
+    ) {
+        require(pointsPerLog > 0L) { "每次奖励自律值必须大于 0" }
+        val current = dao.getDisciplineHabitOnce(habitId) ?: return
+        dao.updateDisciplineHabit(
+            current.copy(
+                title = title.trim(),
+                pointsPerLog = pointsPerLog
+            )
+        )
+    }
+
+    suspend fun deleteDisciplineHabit(habitId: Long) {
+        dao.deleteDisciplineHabitById(habitId)
+    }
+
+    suspend fun checkInDisciplineHabit(
+        habitId: Long,
+        note: String? = null,
+        recordDate: String = DateUtils.todayIso()
+    ): Result<Pair<String, Long>> {
+        val habit = dao.getDisciplineHabitOnce(habitId)
+            ?: return Result.failure(IllegalArgumentException("该自律行为不存在"))
+        val trimmedNote = note?.trim().orEmpty()
+        val entryTitle = if (trimmedNote.isNotEmpty()) "${habit.title} · $trimmedNote" else habit.title
+        dao.insertDisciplineLedgerEntry(
+            DisciplineLedgerEntity(
+                habitId = habit.id,
+                title = entryTitle,
+                pointsDelta = habit.pointsPerLog,
+                recordDate = recordDate
+            )
+        )
+        return Result.success(habit.title to habit.pointsPerLog)
+    }
+
+    suspend fun deleteDisciplineCheckIn(entryId: Long): Result<Unit> {
+        val entry = dao.getDisciplineLedgerEntryOnce(entryId)
+            ?: return Result.failure(IllegalArgumentException("记录不存在"))
+        if (entry.pointsDelta <= 0L) {
+            return Result.failure(IllegalArgumentException("已兑换流水不支持直接撤销"))
+        }
+        val revoked = dao.revokeDisciplineCheckInAtomic(entryId)
+        return if (revoked) {
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalArgumentException("当前剩余自律值不足，该笔打卡已部分或全部兑换入奖池，无法直接撤销"))
+        }
+    }
+
+    suspend fun redeemDisciplinePointsToPool(
+        points: Long,
+        recordDate: String = DateUtils.todayIso()
+    ): Result<Long> {
+        val available = dao.getCurrentDisciplinePointsOnce()
+        if (!DisciplineRules.canRedeem(availablePoints = available, requestedPoints = points)) {
+            return Result.failure(IllegalArgumentException("可兑换自律值不足（当前可用 $available 点）"))
+        }
+        val amountCents = DisciplineRules.pointsToCents(points)
+        val ok = dao.redeemDisciplinePointsToPoolAtomic(
+            points = points,
+            amountCents = amountCents,
+            recordDate = recordDate
+        )
+        return if (ok) {
+            Result.success(amountCents)
+        } else {
+            Result.failure(IllegalArgumentException("自律值余额变动，请重试"))
+        }
     }
 
     /**
@@ -481,14 +604,22 @@ class GoodsRepository(
     suspend fun exportBackupJson(): Pair<String, BackupResult> {
         val wishes = dao.getAllWishesOnce()
         val records = dao.getAllRecordsOnce()
+        val habits = dao.getAllDisciplineHabitsOnce()
+        val ledger = dao.getAllDisciplineLedgerOnce()
         val json = withContext(Dispatchers.IO) {
             BackupCodec.encode(
                 wishes = wishes,
                 records = records,
+                disciplineHabits = habits,
+                disciplineLedger = ledger,
                 readIconBytes = { path -> iconStorage.readIconBytes(path) }
             )
         }
-        return json to BackupResult(wishCount = wishes.size, recordCount = records.size)
+        return json to BackupResult(
+            wishCount = wishes.size,
+            recordCount = records.size,
+            habitCount = habits.size
+        )
     }
 
     suspend fun importBackupJson(jsonText: String, mode: BackupImportMode): Result<BackupResult> {
@@ -502,19 +633,47 @@ class GoodsRepository(
         }
         when (mode) {
             BackupImportMode.REPLACE -> {
-                dao.replaceAllData(materialized, parsed.poolRecords)
+                dao.replaceAllData(
+                    wishesWithRecords = materialized,
+                    poolRecords = parsed.poolRecords,
+                    disciplineHabits = parsed.disciplineHabits,
+                    disciplineLedger = parsed.disciplineLedger
+                )
                 val keepIcons = materialized.mapNotNull { it.first.iconImagePath }.toSet()
                 withContext(Dispatchers.IO) { iconStorage.pruneUnusedIcons(keepIcons) }
             }
-            BackupImportMode.MERGE -> dao.mergeData(materialized, parsed.poolRecords)
+            BackupImportMode.MERGE -> dao.mergeData(
+                wishesWithRecords = materialized,
+                poolRecords = parsed.poolRecords,
+                disciplineHabits = parsed.disciplineHabits,
+                disciplineLedger = parsed.disciplineLedger
+            )
         }
         return Result.success(
             BackupResult(
                 wishCount = parsed.wishCount,
-                recordCount = parsed.recordCount
+                recordCount = parsed.recordCount,
+                habitCount = parsed.disciplineHabits.size
             )
         )
     }
+
+    private fun DisciplineHabitWithStatsRow.toDomain(): DisciplineHabit = DisciplineHabit(
+        id = id,
+        title = title,
+        pointsPerLog = pointsPerLog,
+        createdDate = createdDate,
+        checkInCount = checkInCount,
+        totalPointsEarned = totalPointsEarned
+    )
+
+    private fun DisciplineLedgerEntity.toDomain(): DisciplineLedgerEntry = DisciplineLedgerEntry(
+        id = id,
+        habitId = habitId,
+        title = title,
+        pointsDelta = pointsDelta,
+        recordDate = recordDate
+    )
 
     private fun SavingRecordEntity.toDomain(): SavingEntry = SavingEntry(
         id = id,

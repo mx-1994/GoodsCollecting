@@ -210,32 +210,38 @@ fun WishDetailScreen(
     }
 
     if (showDeleteWishDialog) {
-        val canRescueTransfer = !card.isCompleted && records.isNotEmpty()
+        val hasActiveSavings = !card.isCompleted && records.isNotEmpty()
         AlertDialog(
             onDismissRequest = { showDeleteWishDialog = false },
             containerColor = CardGameColors.CardSurface,
             titleContentColor = CardGameColors.IvoryText,
             textContentColor = CardGameColors.SlateText,
-            title = { Text("删除这张心愿卡？") },
+            title = { Text(if (card.isCompleted) "删除这张藏品档案？" else "删除这张心愿卡？") },
             text = {
                 Text(
-                    text = if (canRescueTransfer) {
-                        "「${card.title}」名下还有 ${records.size} 条蓄能记录（合计 ${MoneyUtils.formatCents(card.effectiveSavedCents)}）。直接删除会一并清空，也可以先将金额和记录转到新的心愿卡。"
-                    } else {
-                        "「${card.title}」及其名下 ${records.size} 条蓄能记录将一并移除且不可恢复。"
+                    text = when {
+                        hasActiveSavings -> {
+                            "「${card.title}」名下有 ${records.size} 条蓄能记录（合计 ${MoneyUtils.formatCents(card.effectiveSavedCents)}）。即使直接删除，已攒蓄能也会自动转入奖池保留供自由分配；你也可以直接转移到其他心愿卡。"
+                        }
+                        card.isCompleted -> {
+                            "「${card.title}」是已收编藏品，删除后将移除该藏品档案及历史记录（如需退回牌桌重新分配蓄能，请先点右上角撤销收编）。"
+                        }
+                        else -> {
+                            "「${card.title}」目前暂无蓄能记录，删除后将从悬赏牌桌移除。"
+                        }
                     }
                 )
             },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (canRescueTransfer) {
+                    if (hasActiveSavings) {
                         TextButton(
                             onClick = {
                                 showDeleteWishDialog = false
                                 onTransferSavingsClick()
                             }
                         ) {
-                            Text("先转移蓄能", color = CardGameColors.SovereignGoldBright)
+                            Text("转到其他卡", color = CardGameColors.SovereignGoldBright)
                         }
                     }
                     TextButton(
@@ -244,7 +250,7 @@ fun WishDetailScreen(
                             onDeleteWishConfirmed()
                         }
                     ) {
-                        Text(if (canRescueTransfer) "直接删除" else "确认删除", color = CardGameColors.CrimsonDanger)
+                        Text(if (hasActiveSavings) "删除并入奖池" else "确认删除", color = CardGameColors.CrimsonDanger)
                     }
                 }
             },

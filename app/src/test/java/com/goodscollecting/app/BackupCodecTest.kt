@@ -1,6 +1,8 @@
 package com.goodscollecting.app
 
 import com.goodscollecting.app.data.BackupCodec
+import com.goodscollecting.app.data.DisciplineHabitEntity
+import com.goodscollecting.app.data.DisciplineLedgerEntity
 import com.goodscollecting.app.data.SavingRecordEntity
 import com.goodscollecting.app.data.WishEntity
 import org.junit.Assert.assertArrayEquals
@@ -45,10 +47,21 @@ class BackupCodecTest {
             SavingRecordEntity(id = 12L, wishId = 2L, source = "自己做晚饭", amountCents = 132050L, recordDate = "2026-12-20"),
             SavingRecordEntity(id = 13L, wishId = null, source = "忍住没买盲盒", amountCents = 6900L, recordDate = "2026-12-22")
         )
+        val habits = listOf(
+            DisciplineHabitEntity(id = 1L, title = "健身", pointsPerLog = 10L, createdDate = "2026-12-20"),
+            DisciplineHabitEntity(id = 2L, title = "每天学习2小时视频剪辑", pointsPerLog = 10L, createdDate = "2026-12-21")
+        )
+        val ledger = listOf(
+            DisciplineLedgerEntity(id = 1L, habitId = 1L, title = "健身", pointsDelta = 10L, recordDate = "2026-12-21"),
+            DisciplineLedgerEntity(id = 2L, habitId = 2L, title = "每天学习2小时视频剪辑 · 完成剪辑第1节", pointsDelta = 10L, recordDate = "2026-12-22"),
+            DisciplineLedgerEntity(id = 3L, habitId = null, title = "1:1 兑换奖池奖金", pointsDelta = -10L, recordDate = "2026-12-22")
+        )
 
         val json = BackupCodec.encode(
             wishes = wishes,
             records = records,
+            disciplineHabits = habits,
+            disciplineLedger = ledger,
             exportedDate = "2026-12-22",
             readIconBytes = { path -> if (path == "icon_demo.webp") fakeIconBytes else null }
         )
@@ -77,6 +90,16 @@ class BackupCodecTest {
         assertEquals("忍住没买盲盒", decoded.poolRecords[0].source)
         assertEquals(6900L, decoded.poolRecords[0].amountCents)
         assertEquals("2026-12-22", decoded.poolRecords[0].recordDate)
+
+        assertEquals(2, decoded.disciplineHabits.size)
+        assertEquals("健身", decoded.disciplineHabits[0].title)
+        assertEquals(10L, decoded.disciplineHabits[0].pointsPerLog)
+        assertEquals("每天学习2小时视频剪辑", decoded.disciplineHabits[1].title)
+
+        assertEquals(3, decoded.disciplineLedger.size)
+        assertEquals(10L, decoded.disciplineLedger[0].pointsDelta)
+        assertEquals(-10L, decoded.disciplineLedger[2].pointsDelta)
+        assertEquals(10L, decoded.disciplineLedger.sumOf { it.pointsDelta })
     }
 
     @Test
@@ -104,6 +127,24 @@ class BackupCodecTest {
         assertEquals(1, decoded.wishCount)
         assertEquals(1, decoded.recordCount)
         assertTrue(decoded.poolRecords.isEmpty())
+        assertTrue(decoded.disciplineHabits.isEmpty())
+        assertTrue(decoded.disciplineLedger.isEmpty())
+    }
+
+    @Test
+    fun decode_rejectsNegativeDisciplineBalance() {
+        val badJson = """
+            {
+              "app": "GoodsCollecting",
+              "schemaVersion": 1,
+              "exportedDate": "2026-12-22",
+              "wishes": [],
+              "disciplineLedger": [
+                {"title": "1:1 兑换奖池奖金", "pointsDelta": -10, "recordDate": "2026-12-22"}
+              ]
+            }
+        """.trimIndent()
+        assertTrue(BackupCodec.decode(badJson).isFailure)
     }
 
     @Test

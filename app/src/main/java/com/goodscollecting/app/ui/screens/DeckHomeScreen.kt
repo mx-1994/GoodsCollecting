@@ -140,7 +140,7 @@ private fun PlayerVaultHud(summary: GlobalSummary) {
                 ) {
                     Column {
                         Text(
-                            text = "克制金库 · 累计省下",
+                            text = "自律金库 · 累计蓄能",
                             style = MaterialTheme.typography.labelMedium,
                             color = CardGameColors.SovereignGold
                         )
@@ -156,7 +156,7 @@ private fun PlayerVaultHud(summary: GlobalSummary) {
                         border = BorderStroke(1.dp, CardGameColors.FrameHairline)
                     ) {
                         Text(
-                            text = "克制 ${summary.totalRecordCount} 次",
+                            text = "蓄能 ${summary.totalRecordCount} 笔",
                             style = MaterialTheme.typography.labelLarge,
                             color = CardGameColors.EmeraldEnergy,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -175,7 +175,7 @@ private fun PlayerVaultHud(summary: GlobalSummary) {
                         modifier = Modifier.weight(1f)
                     )
                     HudMiniSlot(
-                        label = "奖池",
+                        label = if (summary.disciplinePoints > 0L) "奖池 · ${summary.disciplinePoints}点" else "奖池",
                         value = MoneyUtils.formatCents(summary.poolSavedCents),
                         valueColor = CardGameColors.EmeraldEnergy,
                         modifier = Modifier.weight(1.25f)
@@ -249,7 +249,7 @@ private fun EmptyDeckTabletop(onCreateWishClick: () -> Unit) {
                     color = CardGameColors.IvoryText
                 )
                 Text(
-                    text = "铸造第一张心愿卡，设定目标金额。\n以后每次忍住冲动消费，就把省下的钱蓄进卡牌，攒满即可破封结算奖励。",
+                    text = "铸造第一张心愿卡，设定目标金额。\n钱可以靠一笔笔克制省出来，也可以在奖池通过自律行为奖励获得；攒满即可破封结算。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = CardGameColors.SlateText,
                     textAlign = TextAlign.Center

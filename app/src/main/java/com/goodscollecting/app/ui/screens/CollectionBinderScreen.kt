@@ -153,7 +153,7 @@ private fun BinderOverviewBanner(
                         color = CardGameColors.SovereignGoldBright
                     )
                     Text(
-                        text = "累计克制 ${summary.totalRecordCount} 次",
+                        text = "累计蓄能 ${summary.totalRecordCount} 笔",
                         style = MaterialTheme.typography.labelMedium,
                         color = CardGameColors.SlateText
                     )
@@ -176,7 +176,7 @@ private fun TopSourcesCard(topSources: List<SourceStat>) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "自律战绩榜 · Top 省钱来源",
+                text = "自律战绩榜 · Top 蓄能来源",
                 style = MaterialTheme.typography.titleMedium,
                 color = CardGameColors.IvoryText
             )

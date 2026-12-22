@@ -8,8 +8,13 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [WishEntity::class, SavingRecordEntity::class],
-    version = 3,
+    entities = [
+        WishEntity::class,
+        SavingRecordEntity::class,
+        DisciplineHabitEntity::class,
+        DisciplineLedgerEntity::class
+    ],
+    version = 4,
     exportSchema = false
 )
 abstract class GoodsDatabase : RoomDatabase() {
@@ -49,13 +54,42 @@ abstract class GoodsDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS discipline_habit (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        points_per_log INTEGER NOT NULL,
+                        created_date TEXT NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS discipline_ledger (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        habit_id INTEGER,
+                        title TEXT NOT NULL,
+                        points_delta INTEGER NOT NULL,
+                        record_date TEXT NOT NULL,
+                        FOREIGN KEY(habit_id) REFERENCES discipline_habit(id) ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_discipline_ledger_habit_id ON discipline_ledger (habit_id)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_discipline_ledger_record_date ON discipline_ledger (record_date)")
+            }
+        }
+
         fun create(context: Context): GoodsDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 GoodsDatabase::class.java,
                 "goods_collecting.db"
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

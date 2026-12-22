@@ -65,6 +65,57 @@ data class SavingRecordEntity(
     val recordDate: String
 )
 
+@Entity(tableName = "discipline_habit")
+data class DisciplineHabitEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val title: String,
+    @ColumnInfo(name = "points_per_log")
+    val pointsPerLog: Long,
+    @ColumnInfo(name = "created_date")
+    val createdDate: String
+)
+
+@Entity(
+    tableName = "discipline_ledger",
+    foreignKeys = [
+        ForeignKey(
+            entity = DisciplineHabitEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["habit_id"],
+            onDelete = ForeignKey.SET_NULL
+        )
+    ],
+    indices = [
+        Index(value = ["habit_id"]),
+        Index(value = ["record_date"])
+    ]
+)
+data class DisciplineLedgerEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    @ColumnInfo(name = "habit_id")
+    val habitId: Long? = null,
+    val title: String,
+    @ColumnInfo(name = "points_delta")
+    val pointsDelta: Long,
+    @ColumnInfo(name = "record_date")
+    val recordDate: String
+)
+
+data class DisciplineHabitWithStatsRow(
+    val id: Long,
+    val title: String,
+    @ColumnInfo(name = "points_per_log")
+    val pointsPerLog: Long,
+    @ColumnInfo(name = "created_date")
+    val createdDate: String,
+    @ColumnInfo(name = "check_in_count")
+    val checkInCount: Int,
+    @ColumnInfo(name = "total_points_earned")
+    val totalPointsEarned: Long
+)
+
 data class WishWithStatsRow(
     val id: Long,
     val title: String,
@@ -109,5 +160,7 @@ data class GlobalSummaryRow(
     @ColumnInfo(name = "pool_saved_cents")
     val poolSavedCents: Long,
     @ColumnInfo(name = "pool_record_count")
-    val poolRecordCount: Int
+    val poolRecordCount: Int,
+    @ColumnInfo(name = "discipline_points")
+    val disciplinePoints: Long
 )

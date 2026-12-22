@@ -95,7 +95,8 @@ interface GoodsDao {
             (SELECT COUNT(id) FROM wish_item WHERE status = 0) AS active_wish_count,
             (SELECT COUNT(id) FROM wish_item WHERE status = 1) AS completed_wish_count,
             (SELECT COALESCE(SUM(amount_cents), 0) FROM saving_record WHERE wish_id IS NULL) AS pool_saved_cents,
-            (SELECT COUNT(id) FROM saving_record WHERE wish_id IS NULL) AS pool_record_count
+            (SELECT COUNT(id) FROM saving_record WHERE wish_id IS NULL) AS pool_record_count,
+            (SELECT COALESCE(SUM(points_delta), 0) FROM discipline_ledger) AS discipline_points
         """
     )
     fun observeGlobalSummary(): Flow<GlobalSummaryRow>
@@ -111,6 +112,27 @@ interface GoodsDao {
 
     @Query("DELETE FROM wish_item WHERE id = :wishId")
     suspend fun deleteWishById(wishId: Long)
+
+    @Query("UPDATE saving_record SET wish_id = NULL WHERE wish_id = :wishId")
+    suspend fun moveAllRecordsOfWishToPool(wishId: Long): Int
+
+    @Query("SELECT COALESCE(SUM(amount_cents), 0) FROM saving_record WHERE wish_id = :wishId")
+    suspend fun sumSavedCentsForWish(wishId: Long): Long
+
+    /**
+     * Atomically deletes an active wish card while preserving all of its saving records in the Prize Pool.
+     * Returns (preservedRecordCount, preservedAmountCents).
+     */
+    @Transaction
+    suspend fun deleteActiveWishPreservingSavingsToPool(wishId: Long): Pair<Int, Long> {
+        val count = countRecordsForWish(wishId)
+        val savedCents = sumSavedCentsForWish(wishId)
+        if (count > 0) {
+            moveAllRecordsOfWishToPool(wishId)
+        }
+        deleteWishById(wishId)
+        return count to savedCents
+    }
 
     @Insert
     suspend fun insertSavingRecord(record: SavingRecordEntity): Long
@@ -130,10 +152,109 @@ interface GoodsDao {
     @Query("SELECT COUNT(id) FROM saving_record WHERE wish_id = :wishId")
     suspend fun countRecordsForWish(wishId: Long): Int
 
+    // --- Discipline Habits & Points Ledger ---
+
+    @Query(
+        """
+        SELECT h.*,
+               COALESCE(SUM(CASE WHEN l.points_delta > 0 THEN 1 ELSE 0 END), 0) AS check_in_count,
+               COALESCE(SUM(CASE WHEN l.points_delta > 0 THEN l.points_delta ELSE 0 END), 0) AS total_points_earned
+        FROM discipline_habit h
+        LEFT JOIN discipline_ledger l ON l.habit_id = h.id
+        GROUP BY h.id
+        ORDER BY h.id DESC
+        """
+    )
+    fun observeDisciplineHabits(): Flow<List<DisciplineHabitWithStatsRow>>
+
+    @Query("SELECT * FROM discipline_ledger ORDER BY record_date DESC, id DESC")
+    fun observeDisciplineLedger(): Flow<List<DisciplineLedgerEntity>>
+
+    @Query("SELECT COALESCE(SUM(points_delta), 0) FROM discipline_ledger")
+    suspend fun getCurrentDisciplinePointsOnce(): Long
+
+    @Query("SELECT * FROM discipline_habit WHERE id = :habitId")
+    suspend fun getDisciplineHabitOnce(habitId: Long): DisciplineHabitEntity?
+
+    @Query("SELECT * FROM discipline_ledger WHERE id = :entryId")
+    suspend fun getDisciplineLedgerEntryOnce(entryId: Long): DisciplineLedgerEntity?
+
+    @Insert
+    suspend fun insertDisciplineHabit(habit: DisciplineHabitEntity): Long
+
+    @Update
+    suspend fun updateDisciplineHabit(habit: DisciplineHabitEntity)
+
+    @Query("DELETE FROM discipline_habit WHERE id = :habitId")
+    suspend fun deleteDisciplineHabitById(habitId: Long)
+
+    @Insert
+    suspend fun insertDisciplineLedgerEntry(entry: DisciplineLedgerEntity): Long
+
+    @Insert
+    suspend fun insertDisciplineLedgerEntries(entries: List<DisciplineLedgerEntity>)
+
+    @Query("DELETE FROM discipline_ledger WHERE id = :entryId")
+    suspend fun deleteDisciplineLedgerEntryById(entryId: Long)
+
+    @Query("SELECT * FROM discipline_habit ORDER BY id ASC")
+    suspend fun getAllDisciplineHabitsOnce(): List<DisciplineHabitEntity>
+
+    @Query("SELECT * FROM discipline_ledger ORDER BY record_date ASC, id ASC")
+    suspend fun getAllDisciplineLedgerOnce(): List<DisciplineLedgerEntity>
+
+    @Query("DELETE FROM discipline_ledger")
+    suspend fun deleteAllDisciplineLedger()
+
+    @Query("DELETE FROM discipline_habit")
+    suspend fun deleteAllDisciplineHabits()
+
+    /**
+     * Atomically revokes a positive check-in entry only if enough unredeemed discipline points remain.
+     */
+    @Transaction
+    suspend fun revokeDisciplineCheckInAtomic(entryId: Long): Boolean {
+        val entry = getDisciplineLedgerEntryOnce(entryId) ?: return false
+        if (entry.pointsDelta <= 0L) return false
+        val current = getCurrentDisciplinePointsOnce()
+        if (current < entry.pointsDelta) return false
+        deleteDisciplineLedgerEntryById(entryId)
+        return true
+    }
+
+    /**
+     * Atomically redeems discipline points 1:1 into Prize Pool cash (1 point = ¥1.00 = 100 cents).
+     */
+    @Transaction
+    suspend fun redeemDisciplinePointsToPoolAtomic(
+        points: Long,
+        amountCents: Long,
+        recordDate: String
+    ): Boolean {
+        val current = getCurrentDisciplinePointsOnce()
+        if (points <= 0L || points > current) return false
+        insertDisciplineLedgerEntry(
+            DisciplineLedgerEntity(
+                habitId = null,
+                title = "1:1 兑换奖池奖金",
+                pointsDelta = -points,
+                recordDate = recordDate
+            )
+        )
+        insertSavingRecord(
+            SavingRecordEntity(
+                wishId = null,
+                source = "自律奖励兑换",
+                amountCents = amountCents,
+                recordDate = recordDate
+            )
+        )
+        return true
+    }
+
     /**
      * Atomically applies a cent-exact record allocation from a source wish (or Prize Pool when fromWishId == null)
      * into target wish toWishId, routing any excess directly to Prize Pool (wish_id = NULL).
-     * Only deletes fromWishId when non-null, deleteSourceIfEmpty == true, AND 0 records remain on it.
      */
     @Transaction
     suspend fun applyAllocationAtomic(
@@ -152,10 +273,6 @@ interface GoodsDao {
         return shouldDelete
     }
 
-    /**
-     * Atomically creates a brand-new active wish and applies the cent-exact record allocation into it,
-     * spilling any excess over the new wish's target into the Prize Pool (wish_id = NULL).
-     */
     @Transaction
     suspend fun createWishAndApplyAllocationAtomic(
         newWish: WishEntity,
@@ -206,7 +323,6 @@ interface GoodsDao {
 
                 op.toTargetCents > 0L && op.toPoolCents > 0L -> {
                     if (sourceIsPool) {
-                        // Keep remaining portion in Prize Pool on the existing row, insert transferred portion on target wish
                         updateRecordOwnerAndAmount(
                             recordId = op.originalId,
                             newWishId = null,
@@ -221,7 +337,6 @@ interface GoodsDao {
                             )
                         )
                     } else {
-                        // Move target portion to target wish on existing row, spill overflow portion into Prize Pool
                         updateRecordOwnerAndAmount(
                             recordId = op.originalId,
                             newWishId = toWishId,
@@ -256,25 +371,33 @@ interface GoodsDao {
     @Transaction
     suspend fun replaceAllData(
         wishesWithRecords: List<Pair<WishEntity, List<SavingRecordEntity>>>,
-        poolRecords: List<SavingRecordEntity>
+        poolRecords: List<SavingRecordEntity>,
+        disciplineHabits: List<DisciplineHabitEntity>,
+        disciplineLedger: List<DisciplineLedgerEntity>
     ) {
         deleteAllRecords()
         deleteAllWishes()
+        deleteAllDisciplineLedger()
+        deleteAllDisciplineHabits()
         insertWishesWithRecords(wishesWithRecords)
         if (poolRecords.isNotEmpty()) {
             insertSavingRecords(poolRecords.map { it.copy(id = 0L, wishId = null) })
         }
+        insertDisciplineData(disciplineHabits, disciplineLedger)
     }
 
     @Transaction
     suspend fun mergeData(
         wishesWithRecords: List<Pair<WishEntity, List<SavingRecordEntity>>>,
-        poolRecords: List<SavingRecordEntity>
+        poolRecords: List<SavingRecordEntity>,
+        disciplineHabits: List<DisciplineHabitEntity>,
+        disciplineLedger: List<DisciplineLedgerEntity>
     ) {
         insertWishesWithRecords(wishesWithRecords)
         if (poolRecords.isNotEmpty()) {
             insertSavingRecords(poolRecords.map { it.copy(id = 0L, wishId = null) })
         }
+        insertDisciplineData(disciplineHabits, disciplineLedger)
     }
 
     private suspend fun insertWishesWithRecords(
@@ -285,6 +408,27 @@ interface GoodsDao {
             if (records.isNotEmpty()) {
                 insertSavingRecords(records.map { it.copy(id = 0L, wishId = newWishId) })
             }
+        }
+    }
+
+    private suspend fun insertDisciplineData(
+        habits: List<DisciplineHabitEntity>,
+        ledger: List<DisciplineLedgerEntity>
+    ) {
+        val titleToHabitId = mutableMapOf<String, Long>()
+        for (habit in habits) {
+            val newId = insertDisciplineHabit(habit.copy(id = 0L))
+            titleToHabitId.putIfAbsent(habit.title, newId)
+        }
+        if (ledger.isNotEmpty()) {
+            insertDisciplineLedgerEntries(
+                ledger.map { entry ->
+                    val matchedHabitId = if (entry.pointsDelta > 0L) {
+                        titleToHabitId[entry.title] ?: titleToHabitId[entry.title.substringBefore(" · ")]
+                    } else null
+                    entry.copy(id = 0L, habitId = matchedHabitId)
+                }
+            )
         }
     }
 }
