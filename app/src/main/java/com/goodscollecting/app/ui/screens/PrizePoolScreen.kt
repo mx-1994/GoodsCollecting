@@ -645,96 +645,98 @@ private fun DisciplineHabitNestedRow(
         border = BorderStroke(0.8.dp, CardGameColors.FrameHairline),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+            // Row 1: Full-width title on left + right-aligned points pill (consistent vertical column across all habits)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Text(
+                    text = habit.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = CardGameColors.IvoryText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = DisciplineViolet.copy(alpha = 0.16f),
+                    border = BorderStroke(0.8.dp, DisciplineViolet.copy(alpha = 0.55f))
                 ) {
                     Text(
-                        text = habit.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = CardGameColors.IvoryText,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
+                        text = "+${habit.pointsPerLog} 点/次",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = DisciplineVioletBright,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     )
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = DisciplineViolet.copy(alpha = 0.16f),
-                        border = BorderStroke(0.8.dp, DisciplineViolet.copy(alpha = 0.55f))
-                    ) {
-                        Text(
-                            text = "+${habit.pointsPerLog} 点/次",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = DisciplineVioletBright,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                        )
-                    }
                 }
+            }
+
+            // Row 2: Unified check-in stats on left + compact edit/delete/check-in actions flush right
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
-                    text = if (habit.checkInCount > 0) {
-                        "已打卡 ${habit.checkInCount} 次 · 累计 +${habit.totalPointsEarned} 点"
-                    } else {
-                        "尚未打卡 · 可兑 ${MoneyUtils.formatCents(DisciplineRules.pointsToCents(habit.pointsPerLog))}"
-                    },
+                    text = "已打卡 ${habit.checkInCount} 次 · 累计 +${habit.totalPointsEarned} 点",
                     style = MaterialTheme.typography.labelSmall,
                     color = CardGameColors.SlateText,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-            }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                IconButton(
-                    onClick = onEditClick,
-                    modifier = Modifier.size(30.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Edit,
-                        contentDescription = "编辑自律行为",
-                        tint = CardGameColors.SlateText,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onDeleteClick,
-                    modifier = Modifier.size(30.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "移除自律行为",
-                        tint = CardGameColors.MutedText,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-                Spacer(Modifier.width(2.dp))
-                Button(
-                    onClick = onCheckInClick,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = DisciplineViolet,
-                        contentColor = DisciplineVioletInk
-                    ),
-                    contentPadding = PaddingValues(horizontal = 11.dp, vertical = 7.dp)
-                ) {
-                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text("打卡", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                    IconButton(
+                        onClick = onEditClick,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "编辑自律行为",
+                            tint = CardGameColors.SlateText,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onDeleteClick,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "移除自律行为",
+                            tint = CardGameColors.MutedText,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Button(
+                        onClick = onCheckInClick,
+                        shape = RoundedCornerShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = DisciplineViolet,
+                            contentColor = DisciplineVioletInk
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text("打卡", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }
