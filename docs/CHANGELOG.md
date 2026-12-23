@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+### Added
+- 支持独立 Release 签名配置注入（通过 gitignored 的 `keystore.properties` 或 `GC_KEYSTORE_*` 环境变量加载仓库外 `.jks`，未配置时优雅回退至 `debug` 签名，附模板 `keystore.properties.example`）。
+- `app/build.gradle.kts` 改为按 `git rev-list --count HEAD` 自动计算单调递增 `versionCode`（支持 `-PversionCode=<n>` 覆盖），保障国产 ROM 与真机覆盖升级不冲突。
+- 新增 Windows PowerShell 无线/USB ADB 一键无损覆盖部署脚本 `scripts/deploy-phone.ps1`（自动清代理编译、识别连接设备、`adb install -r` 保留全部数据覆盖更新并自动冷启动，内置签名切换引导提示）。
+
 ### Fixed
 - 修复奖池页「自律行为」行卡片中 `+N 点/次` 徽章因标题长度/换行不同导致无法垂直对齐的问题（重构为双行对称布局：第一行左侧完整标题 + 右侧贴边 `+N 点/次` 徽章，第二行左侧统计 + 右侧编辑/删除/打卡操作）。
 - 统一所有自律行为卡（含 0 次未打卡项）下方小字文案为 `已打卡 N 次 · 累计 +M 点`，与已打卡行为格式保持一致。
@@ -79,7 +84,7 @@
 
 ### P2 · 工程质量与自动化测试债
 - [ ] **Room Schema 导出与迁移自动化测试**：当前 `GoodsDatabase` 设置为 `exportSchema = false`，且 33 项用例均为纯 JVM 单测；建议后续开启 schema JSON 导出并补充 `MigrationTestHelper` 仪器测试，自动化守护 `MIGRATION_1_2` / `2_3` / `3_4` 及未来迁移。
-- [ ] **正式 Release 签名配置**：当前 `app/build.gradle.kts` 中 `release` 构建复用 `debug` 签名以便利个人直装；公开发布或分发前须切换独立 Release Keystore（通过外部环境变量或本机属性文件注入，严禁入库）。
+- [x] **正式 Release 签名配置**：`app/build.gradle.kts` 已支持通过 gitignored 的 `keystore.properties` 或 `GC_KEYSTORE_*` 环境变量注入外部 `.jks` 正式签名（未配置时安全回退 `debug` 签名），并完成 4096-bit RSA PKCS12 证书签发校验。
 - [ ] **备份恢复时自律行为与历史流水的关联精度**：`GoodsDao.insertDisciplineData` 目前通过标题（及 ` · ` 前缀）反查重建 `discipline_ledger.habit_id`。若用户曾重命名自律行为，恢复后旧打卡记录的总自律值完全不受影响，但对应行为卡的「已打卡次数」统计会不计入改名前的记录；后续备份 Schema 演进可引入轻量逻辑 `habitKey` 解决。
 
 ### P3 · 代码结构与可维护性优化

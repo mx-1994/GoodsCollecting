@@ -47,6 +47,7 @@
 | `ANDROID_HOME` | 二选一* | Android SDK 根目录，供 Gradle、`adb` 与 `emulator` 定位工具链 | `C:\Users\<User>\AppData\Local\Android\Sdk` |
 | `ANDROID_SDK_ROOT` | 二选一* | `ANDROID_HOME` 的旧版等效环境变量（若未设 `ANDROID_HOME` 时生效） | 同上 |
 | `local.properties` (`sdk.dir`) | 二选一* | 项目根目录本地文件（已加入 `.gitignore`，禁止提交），AGP 优先读取此处的 SDK 路径 | `sdk.dir=C\:\\Users\\<User>\\AppData\\Local\\Android\\Sdk` |
+| `keystore.properties`（或 `GC_KEYSTORE_*` 环境变量） | 仅正式签名需要 | 本地独立 Release 签名配置（参考根目录 `keystore.properties.example`，**已加入 `.gitignore`，严禁入库**）；未配置时 `release` 构建自动回退至 `debug` 签名 | `storeFile` / `storePassword` / `keyAlias` / `keyPassword`（或 `GC_KEYSTORE_FILE` / `GC_KEYSTORE_PASSWORD` / `GC_KEY_ALIAS` / `GC_KEY_PASSWORD`） |
 | `HTTP_PROXY` / `HTTPS_PROXY` | 建议清空 | **Windows 本地代理避坑**：`settings.gradle.kts` 已优先配置阿里云镜像；若系统挂有本地代理（如 `127.0.0.1:7890`），TLS 握手可能被中断，调用 Gradle 前应清空这两个变量 | 执行命令前置 `$env:HTTP_PROXY=""; $env:HTTPS_PROXY=""` |
 | `GRADLE_USER_HOME` | 可选 | 自定义 Gradle Wrapper 与依赖缓存存储路径（被 `gradle-wrapper.properties` 引用） | 默认 `~/.gradle` |
 | `PATH` | 推荐 | 追加 `%ANDROID_HOME%\platform-tools` 与 `%ANDROID_HOME%\emulator`，便于终端直接运行 `adb` / `emulator` | — |
@@ -138,13 +139,28 @@ Get-Item $apk | Select-Object FullName, @{N="SizeMB";E={[math]::Round($_.Length/
 
 ---
 
-## 生产构建与部署说明
+## 生产构建与无线无损更新（保留全部数据）
 
 - **构建产物路径**：
   - Release APK：`app/build/outputs/apk/release/app-release.apk`（R8 Full Mode 混淆压缩 + 资源裁剪）
   - Debug APK：`app/build/outputs/apk/debug/app-debug.apk`
-- **真机安装（个人自用）**：
-  - 通过 USB 连接 Android 17 手机开启调试后执行 `adb install -r app\build\outputs\apk\release\app-release.apk`，或直接将 `app-release.apk` 传输至手机点击安装（已保留 Room `v1 → v2 → v3 → v4` 全链路无损迁移）。
-- **正式对外签名提示**：
-  - 当前 `v1.0.0` 面向个人直装，`app/build.gradle.kts` 中 `release` 构建暂复用 `debug` 签名以简化跨设备覆盖安装。
-  - 若后续需要公开分发或上架应用商店，请使用 `keytool` 生成独立 `.jks` 签名证书（已由 `.gitignore` 忽略），并在 `app/build.gradle.kts` 中通过外部环境变量或本机 `keystore.properties` 注入 `signingConfigs.release`，切勿将密钥提交至 Git。
+- **固定 Release 签名与自动递增 `versionCode`**：
+  - `app/build.gradle.kts` 自动按 `git rev-list --count HEAD` 生成单调递增的 `versionCode`（支持 `-PversionCode=<n>` 覆盖），确保每次提交后均可在 Android 17 真机上直接无损覆盖更新。
+  - 复制 [keystore.properties.example](keystore.properties.example) 为 `keystore.properties`（已被 `.gitignore` 忽略，严禁提交）并指向仓库外的个人 `.jks` 签名文件；仓库外备份好 `.jks` 与 `keystore.properties` 后，换机/重装系统也能永久保持签名一致、免卸载覆盖升级。
+- **真机无线 ADB 一键覆盖更新（0 传包 / 0 卸载 / 0 导数据）**：
+  - 手机与电脑在同一 Wi-Fi 下开启「开发者选项 → 无线调试」：
+  ```powershell
+  # 首次配对无线调试并安装（只需做一次）
+  .\scripts\deploy-phone.ps1 -Pair <手机IP:配对端口> -PairCode <6位配对码> -Connect <手机IP:调试端口>
+
+  # 后续每次改完代码一键编译、保留数据覆盖安装并自动启动（adb install -r）
+  .\scripts\deploy-phone.ps1 -Connect <手机IP:调试端口>
+
+  # 已通过 USB 或无线连好时，直接运行：
+  .\scripts\deploy-phone.ps1
+
+  # 快速迭代 UI 时可跳过单测，或仅安装已打好的 APK：
+  .\scripts\deploy-phone.ps1 -SkipTests
+  .\scripts\deploy-phone.ps1 -SkipBuild
+  ```
+  - **首次从旧 `debug` 签名切换至固定 Release 签名**时，系统会因签名变更提示不兼容（`INSTALL_FAILED_UPDATE_INCOMPATIBLE`），按脚本提示执行**唯一一次**「旧 App 导出 JSON → 卸载旧 App → 重新运行脚本安装 → 覆盖恢复 JSON」，此后永久免卸载直接保留数据更新。
